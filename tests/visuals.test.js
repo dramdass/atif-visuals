@@ -135,3 +135,20 @@ test('tiny published states reserve a full card while exact anchors conserve mas
  assert.match(svg,/class="av-node-card"/)
  assert.match(svg,/class="av-node-anchor"/)
 })
+
+test('project aggregate is strictly bound to semantic data and privacy floors',async()=>{
+ const sem=require('../examples/synthetic-semantic.json')
+ const crypto=require('node:crypto')
+ const stable=x=>Array.isArray(x)?'['+x.map(stable).join(',')+']':x&&typeof x==='object'?'{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+stable(x[k])).join(',')+'}':JSON.stringify(x)
+ const hash=x=>crypto.createHash('sha256').update(stable(x)).digest('hex')
+ const p={schema:'atif-analytics/projects-v1',classifier:sem.classifier,generated_at:sem.generated_at,inputs:sem.inputs,sessions:sem.sessions,coverage:sem.coverage,privacy:{min_sessions:5},semantic_digest:hash(Object.fromEntries(Object.entries(sem).filter(([k])=>k!=='generated_at'))),projects:[{id:'example-public-project',inputs:25,sessions:5,direct_inputs:10,workspace_inputs:15,interventions:15,observable:10,verification_like:5}],unattributed_inputs:sem.inputs-25}
+ p.snapshot_digest=hash(Object.fromEntries(Object.entries(p).filter(([k])=>k!=='generated_at')))
+ assert.equal(V.validateProjects(p).ok,true)
+ assert.equal(await V.verifyProjectDigest(p,sem),true)
+ const q=structuredClone(p);q.projects[0].sessions=4
+ assert.equal(V.validateProjects(q).ok,false)
+ const raw=structuredClone(p);raw.projects[0].path='/private/file'
+ assert.equal(V.validateProjects(raw).ok,false)
+ const different=structuredClone(sem);different.topics.agents++;different.topics.inference--
+ assert.equal(await V.verifyProjectDigest(p,different),false)
+})

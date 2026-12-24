@@ -1,7 +1,7 @@
-/* ATIF Visuals 0.1.1 — MIT. Render closed-label aggregate snapshots only. */
+/* ATIF Visuals 0.1.2 — MIT. Render closed-label aggregate snapshots only. */
 const ATIFVisuals = (() => {
   'use strict'
-  const VERSION='0.1.1'
+  const VERSION='0.1.2'
   const COUNT_LIMIT=Number.MAX_SAFE_INTEGER
   const MAP_LIMIT=10000000
   const INTENTS={
@@ -142,6 +142,35 @@ const ATIFVisuals = (() => {
       require(sum(t.paths.map(p=>p?.count))===t.total,'trajectory paths do not conserve counts')
     }
     return {ok:errors.length===0,errors:[...new Set(errors)]}
+  }
+  function validateProjects(p) {
+    const errors=[]
+    const require=(condition,message)=>{if(!condition)errors.push(message);return condition}
+    if(!require(exactKeys(p,['schema','classifier','generated_at','inputs','sessions','coverage','privacy','semantic_digest','snapshot_digest','projects','unattributed_inputs'])&&p.schema==='atif-analytics/projects-v1','unsupported project schema'))return {ok:false,errors}
+    require(typeof p.classifier==='string'&&/^[a-z0-9._-]{1,100}$/.test(p.classifier),'invalid classifier')
+    require(typeof p.generated_at==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(p.generated_at),'invalid date')
+    require(count(p.inputs)&&count(p.sessions)&&p.sessions<=p.inputs&&count(p.unattributed_inputs),'invalid population')
+    require(exactKeys(p.coverage,COVERAGE_KEYS)&&COVERAGE_KEYS.every(k=>count(p.coverage[k]))&&p.coverage.discovered===sum(COVERAGE_KEYS.slice(1).map(k=>p.coverage[k]))&&!p.coverage.failed&&!p.coverage.pending,'incomplete coverage')
+    const k=p.privacy?.min_sessions
+    if(!require(exactKeys(p.privacy,['min_sessions'])&&count(k)&&k>=5&&Array.isArray(p.projects),'invalid privacy threshold'))return {ok:false,errors}
+    const ids=new Set()
+    for(const row of p.projects){
+      if(!require(exactKeys(row,['id','inputs','sessions','direct_inputs','workspace_inputs','interventions','observable','verification_like'])&&typeof row.id==='string'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(row.id)&&!ids.has(row.id),'invalid project row'))continue
+      ids.add(row.id);const n=row.inputs,ns=row.sessions,d=row.direct_inputs,w=row.workspace_inputs,i=row.interventions,o=row.observable,v=row.verification_like
+      require(count(n)&&count(ns)&&k<=ns&&ns<=Math.min(n,p.sessions),'project session floor')
+      require((d===null&&w===null)||(count(d)&&count(w)&&d+w===n&&[d,w].every(x=>x===0||x>=k)),'attribution counts')
+      require((i===null&&o===null&&v===null)||([i,o,v].every(count)&&0<=v&&v<=o&&o<=i&&i<=n&&[n-i,i-o,o-v,v].every(x=>x===0||x>=k)),'intervention counts')
+    }
+    require(p.projects.every(r=>dict(r)&&count(r.inputs))&&sum(p.projects.map(r=>r.inputs))+p.unattributed_inputs===p.inputs,'project totals')
+    require([p.snapshot_digest,p.semantic_digest].every(d=>typeof d==='string'&&/^[a-f0-9]{64}$/.test(d)),'invalid digest')
+    return {ok:errors.length===0,errors}
+  }
+  async function verifyProjectDigest(p,semantic) {
+    if(!validateProjects(p).ok||!dict(semantic)||semantic.schema!=='atif-analytics/semantic-v2'||!globalThis.crypto?.subtle)return false
+    if(!['classifier','generated_at','inputs','sessions'].every(k=>p[k]===semantic[k])||!COVERAGE_KEYS.every(k=>p.coverage[k]===semantic.coverage?.[k]))return false
+    const payload=Object.fromEntries(Object.entries(p).filter(([k])=>!['generated_at','snapshot_digest'].includes(k)))
+    const companion=Object.fromEntries(Object.entries(semantic).filter(([k])=>k!=='generated_at'))
+    return await sha256Canonical(payload)===p.snapshot_digest&&await sha256Canonical(companion)===p.semantic_digest
   }
   function stableJSON(x) {
     if(Array.isArray(x))return '['+x.map(stableJSON).join(',')+']'
@@ -318,6 +347,6 @@ const ATIFVisuals = (() => {
     const ready=()=>bind(document)
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready()
   }
-  return Object.freeze({version:VERSION,validateFlow,verifyFlowDigest,verifySemanticDigest,renderTopicMap,renderStrip,interventionModel,trajectoryModel,layoutSankey,renderSankey,renderFlow,bind})
+  return Object.freeze({version:VERSION,validateFlow,verifyFlowDigest,verifySemanticDigest,validateProjects,verifyProjectDigest,renderTopicMap,renderStrip,interventionModel,trajectoryModel,layoutSankey,renderSankey,renderFlow,bind})
 })()
 if(typeof module==='object'&&module.exports)module.exports=ATIFVisuals
