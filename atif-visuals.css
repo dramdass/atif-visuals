@@ -1,4 +1,4 @@
-/* ATIF Visuals 0.1.0 — host supplies its typography, color and layout. */
+/* ATIF Visuals 0.1.1 — host supplies its typography, color and layout. */
 .av-atlas {
   --av-ink: var(--ink, #201e1a);
   --av-quiet: var(--quiet, #58534a);

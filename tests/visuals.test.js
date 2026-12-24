@@ -111,3 +111,27 @@ test('flow binds the exact semantic-v2 snapshot, including coverage and every ag
  assert.equal(V.validateFlow(bad).ok,false)
  assert.equal(await V.verifySemanticDigest(bad,sem),false)
 })
+test('tiny published states reserve a full card while exact anchors conserve mass',()=>{
+ const model={total:10000,stages:[{id:'s1',label:'Start'},{id:'s2',label:'End'}],paths:[
+   {states:['correction','implementation'],capture:'full',count:9988},
+   {states:['hypothesis','none'],capture:'full',count:7},
+   {states:['experimental_design','unknown'],capture:'full',count:5},
+ ]}
+ const layout=V.layoutSankey(model)
+ const tiny=layout.stages[0].nodes.find(n=>n.id==='hypothesis')
+ assert.ok(tiny.cardH>40)
+ assert.ok(tiny.y>=tiny.cardY)
+ assert.ok(tiny.y+tiny.h<=tiny.cardY+tiny.cardH+1e-8)
+ assert.ok(Math.abs(tiny.h-345*7/10000)<1e-8)
+ for(const stage of layout.stages){
+   assert.ok(Math.abs(stage.nodes.reduce((a,n)=>a+n.h,0)-345)<1e-8)
+   for(let i=0;i<stage.nodes.length;i++){
+     const n=stage.nodes[i]
+     assert.ok(n.cardH>=n.h)
+     if(i)assert.ok(n.cardY>=stage.nodes[i-1].cardY+stage.nodes[i-1].cardH)
+   }
+ }
+ const svg=V.renderSankey(model)
+ assert.match(svg,/class="av-node-card"/)
+ assert.match(svg,/class="av-node-anchor"/)
+})

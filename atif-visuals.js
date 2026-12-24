@@ -1,7 +1,7 @@
-/* ATIF Visuals 0.1.0 — MIT. Render closed-label aggregate snapshots only. */
+/* ATIF Visuals 0.1.1 — MIT. Render closed-label aggregate snapshots only. */
 const ATIFVisuals = (() => {
   'use strict'
-  const VERSION='0.1.0'
+  const VERSION='0.1.1'
   const COUNT_LIMIT=Number.MAX_SAFE_INTEGER
   const MAP_LIMIT=10000000
   const INTENTS={
@@ -203,7 +203,7 @@ const ATIFVisuals = (() => {
     if(!model||!count(model.total)||!Array.isArray(model.stages)||model.stages.length<2||!Array.isArray(model.paths))throw new TypeError('invalid Sankey model')
     const n=model.stages.length
     if(n>10||model.paths.length>10000||model.paths.some(p=>!positive(p.count)||!Array.isArray(p.states)||p.states.length!==n||p.states.some(s=>!idSafe(s)))||sum(model.paths.map(p=>p.count))!==model.total)throw new TypeError('invalid Sankey paths')
-    const width=Math.max(880,n*224),margin=10,nodeWidth=142,top=35,bottom=10,gap=10
+    const width=Math.max(880,n*224),margin=10,nodeWidth=156,top=35,bottom=10,gap=12
     const totals=model.stages.map((s,i)=>{
       const counts=new Map()
       for(const p of model.paths)counts.set(p.states[i],(counts.get(p.states[i])||0)+p.count)
@@ -211,18 +211,23 @@ const ATIFVisuals = (() => {
     })
     const massHeight=345
     const scale=model.total?massHeight/model.total:0
-    // Reserve label space separately from the exact ribbon thickness. This
-    // keeps rare but published states legible without overstating their mass.
-    const slot=(registry,id,c)=>Math.max(c*scale,breakLabel(label(registry,id),18).length*12+23)
+    // Cards reserve label space independently from proportional anchors.
+    // The ribbon and its edge anchor retain exact mass; card dimensions are
+    // typography/layout only, so even tiny published states remain legible.
+    const LABEL_WIDTH=17, LABEL_LINE=14, LABEL_TOP=15, COUNT_LINE=15, LABEL_BOTTOM=10
+    const labelHeight=lines=>LABEL_TOP+(lines.length-1)*LABEL_LINE+COUNT_LINE+LABEL_BOTTOM
+    const slot=(registry,id,c)=>Math.max(c*scale,labelHeight(breakLabel(label(registry,id),LABEL_WIDTH)))
     const extents=totals.map((entries,i)=>sum(entries.map(([id,c])=>slot(model.stages[i].registry||INTENTS,id,c)))+Math.max(0,entries.length-1)*gap)
     const extent=Math.max(massHeight,...extents)
     const height=top+extent+bottom
     const stages=model.stages.map((s,i)=>{
-      let y=top+(extent-extents[i])/2;const x=margin+i*((width-margin*2-nodeWidth)/(n-1))
+      let y=top;const x=margin+i*((width-margin*2-nodeWidth)/(n-1))
       const nodes=totals[i].map(([id,c])=>{
-        const h=c*scale,slotHeight=slot(s.registry||INTENTS,id,c),nodeY=y+(slotHeight-h)/2
-        const node={id,label:label(s.registry||INTENTS,id),color:color(s.registry||INTENTS,id),count:c,x,y:nodeY,labelY:y,h,w:nodeWidth,offset:nodeY}
-        y+=slotHeight+gap;return node
+        const h=c*scale,lines=breakLabel(label(s.registry||INTENTS,id),LABEL_WIDTH)
+        const cardH=slot(s.registry||INTENTS,id,c),cardY=y,nodeY=cardY+(cardH-h)/2
+        const labelY=cardY+(cardH-labelHeight(lines))/2+LABEL_TOP
+        const node={id,label:label(s.registry||INTENTS,id),color:color(s.registry||INTENTS,id),count:c,x,y:nodeY,labelY,h,w:nodeWidth,offset:nodeY,cardY,cardH,lines,labelLine:LABEL_LINE,countLine:COUNT_LINE}
+        y+=cardH+gap;return node
       })
       return {...s,x,nodes}
     })
@@ -250,16 +255,19 @@ const ATIFVisuals = (() => {
   function renderSankey(model,options={}) {
     const p=prefix(options.idPrefix,'av-sankey'),title=options.title??'Recorded aggregate paths'
     const l=layoutSankey(model)
-    const desc='Each ribbon is an aggregate complete path, not an individual trajectory. Width represents count. Read the full paths and counts in the adjacent table.'
+    const desc='Each ribbon is an aggregate complete path, not an individual trajectory. Ribbon and colored edge-anchor widths represent count. Cards reserve readable label space and are not proportional. Read the full paths and counts in the adjacent table.'
     const stageHeads=l.stages.map(s=>'<text class="av-stage-label" x="'+s.x.toFixed(2)+'" y="18">'+esc(s.label)+'</text>').join('')
     const ribbons=l.ribbons.map(r=>{
       const description=r.states.map((state,i)=>label(l.stages[i].registry||INTENTS,state)).join(' → ')+' · '+label(CAPTURES,r.capture)+' · '+number(r.count)
       return '<g class="av-ribbon" data-av-ribbon="'+r.index+'" fill="'+r.color+'"><title>'+esc(description)+'</title>'+r.segments.map(d=>'<path d="'+d+'"/>').join('')+'</g>'
     }).join('')
-    const nodes=l.stages.map(s=>s.nodes.map(n=>{
-      const f=x=>x.toFixed(3),lines=breakLabel(n.label,18)
-      const text='<text class="av-node-label" x="'+f(n.x+7)+'" y="'+f(n.labelY+12)+'">'+lines.map((line,i)=>'<tspan x="'+f(n.x+7)+'" dy="'+(i?'12':'0')+'">'+esc(line)+'</tspan>').join('')+'<tspan class="av-node-count" x="'+f(n.x+7)+'" dy="13">'+number(n.count)+'</tspan></text>'
-      return '<g class="av-node"><title>'+esc(n.label+' · '+number(n.count))+'</title><rect x="'+f(n.x)+'" y="'+f(n.y)+'" width="'+f(n.w)+'" height="'+f(n.h)+'" rx="2" fill="'+n.color+'" fill-opacity=".17" stroke="'+n.color+'" vector-effect="non-scaling-stroke"/>'+text+'</g>'
+    const nodes=l.stages.map((s,stageIndex)=>s.nodes.map(n=>{
+      const f=x=>x.toFixed(4),labelX=f(n.x+12),anchorW=4
+      const text='<text class="av-node-label" x="'+labelX+'" y="'+f(n.labelY)+'">'+n.lines.map((line,i)=>'<tspan x="'+labelX+'" dy="'+(i?n.labelLine:'0')+'">'+esc(line)+'</tspan>').join('')+'<tspan class="av-node-count" x="'+labelX+'" dy="'+n.countLine+'">'+number(n.count)+'</tspan></text>'
+      const card='<rect class="av-node-card" x="'+f(n.x)+'" y="'+f(n.cardY)+'" width="'+f(n.w)+'" height="'+f(n.cardH)+'" rx="2" fill="'+n.color+'" fill-opacity=".12" stroke="'+n.color+'" stroke-opacity=".55" vector-effect="non-scaling-stroke"/>'
+      const anchor=x=>'<rect class="av-node-anchor" x="'+f(x)+'" y="'+f(n.y)+'" width="'+anchorW+'" height="'+f(n.h)+'" fill="'+n.color+'" aria-hidden="true"/>'
+      const anchors=(stageIndex>0?anchor(n.x):'')+(stageIndex<l.stages.length-1?anchor(n.x+n.w-anchorW):'')
+      return '<g class="av-node"><title>'+esc(n.label+' · '+number(n.count))+'</title>'+card+anchors+text+'</g>'
     }).join('')).join('')
     return '<div class="av-scroll av-plot" tabindex="0" aria-label="'+esc(title+' — scroll horizontally if needed')+'"><svg class="av-sankey" data-av-columns="'+l.stages.length+'" viewBox="0 0 '+l.width+' '+l.height+'" role="img" aria-labelledby="'+p+'-title '+p+'-desc"><title id="'+p+'-title">'+esc(title)+'</title><desc id="'+p+'-desc">'+esc(desc)+'</desc>'+stageHeads+ribbons+nodes+'</svg></div>'
   }
@@ -275,7 +283,7 @@ const ATIFVisuals = (() => {
   function flowPanel(model,title,description,p,level,options={}) {
     const empty=model.kind==='intervention'?'No intervention windows in this snapshot.':'No conversation sequences in this snapshot.'
     if(!model.total)return '<section class="av-panel"><h'+level+'>'+title+'</h'+level+'><p>'+empty+'</p></section>'
-    return '<section class="av-panel" aria-labelledby="'+p+'-heading"><h'+level+' id="'+p+'-heading">'+title+'</h'+level+'><div class="av-panel-deck">'+description+'</div><div class="av-flow" id="'+p+'" data-av-flow>'+renderSankey(model,{idPrefix:p+'-svg',title})+'<p class="av-note">Ribbon width represents count. Scroll the chart horizontally on smaller screens. Use the path table for exact values and keyboard-accessible highlighting. Smaller groups may be pooled as Other/suppressed.</p>'+renderPathTable(model,p,options)+'</div></section>'
+    return '<section class="av-panel" aria-labelledby="'+p+'-heading"><h'+level+' id="'+p+'-heading">'+title+'</h'+level+'><div class="av-panel-deck">'+description+'</div><div class="av-flow" id="'+p+'" data-av-flow>'+renderSankey(model,{idPrefix:p+'-svg',title})+'<p class="av-note">Ribbon and colored edge-anchor widths represent count; card sizes allow space for labels. Scroll the chart horizontally on smaller screens. Use the path table for exact values and keyboard-accessible highlighting. Smaller groups may be pooled as Other/suppressed.</p>'+renderPathTable(model,p,options)+'</div></section>'
   }
   function renderFlow(f,options={}) {
     const p=prefix(options.idPrefix,'av-flow')

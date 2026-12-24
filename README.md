@@ -39,10 +39,10 @@ A classic browser script exposes `ATIFVisuals` to subsequent classic scripts and
 | `renderTopicMap(rows,total,options)` | Compact proportional SVG, one mark per input; rows have unique `id`, `count`, hexadecimal `color`. Exact counts must sum to total. Limit: 10 million marks. Options: `idPrefix`, `className`, `title`, `description`. |
 | `renderStrip(rows,total,options)` | Proportional SVG strip. Rows have `count`, hexadecimal `color`; sum may not exceed denominator. Options: `className`, `description`. |
 | `interventionModel/trajectoryModel(snapshot)` | Stage-local chart model from complete aggregate paths; no independently joined edge totals. |
-| `layoutSankey(model)`, `renderSankey(model,options)` | Deterministic layout and chart SVG. One continuous, constant-width ribbon per complete aggregate path. |
+| `layoutSankey(model)`, `renderSankey(model,options)` | Deterministic layout and chart SVG. One continuous, constant-width ribbon per complete aggregate path. Proportional edge anchors conserve exact counts; separate node cards reserve readable label space, so card height is not proportional. |
 | `bind(root)` | Idempotent keyboard/click highlighting for previously rendered path tables. |
 
-Theme with CSS custom properties `--av-ink`, `--av-quiet`, `--av-line`, `--av-accent`, `--av-bg` (or their host equivalents `--ink`, `--quiet`, `--line`, `--accent`, `--page`). Typography inherits the host. No font files are bundled. The SVG is horizontally scrollable on narrow screens alongside an accessible exact-count table and reduced-motion support.
+Theme with CSS custom properties `--av-ink`, `--av-quiet`, `--av-line`, `--av-accent`, `--av-bg` (or their host equivalents `--ink`, `--quiet`, `--line`, `--accent`, `--page`). Typography inherits the host. No font files are bundled. Node labels and counts remain inside minimum-height cards even for thin ribbons. The SVG is horizontally scrollable on narrow screens alongside an accessible exact-count table and reduced-motion support.
 
 ## Contract: `atif-analytics/flow-v1`
 

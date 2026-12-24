@@ -1,6 +1,6 @@
 {
   "name": "atif-visuals",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Privacy-preserving visualizations for ATIF aggregate analytics",
   "license": "MIT",
   "main": "atif-visuals.js",

@@ -18,6 +18,13 @@ const url=pathToFileURL(path.join(__dirname,'../examples/demo.html')).href
      assert.equal(await page.locator('.av-flow[data-av-bound="1"]').count(),2)
      const dims=await page.evaluate(()=>({client:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}))
      assert.ok(dims.scroll<=dims.client+1,JSON.stringify({width,dims}))
+     const intersectingLabels=await page.locator('.av-node').evaluateAll(nodes=>nodes.flatMap(n=>{
+       const card=n.querySelector('.av-node-card').getBBox(), label=n.querySelector('.av-node-label').getBBox()
+       const inside=label.x>=card.x+5&&label.x+label.width<=card.x+card.width-5&&label.y>=card.y+1&&label.y+label.height<=card.y+card.height-1
+       const overlap=[...n.querySelectorAll('.av-node-anchor')].some(a=>{const b=a.getBBox();return label.x<b.x+b.width&&label.x+label.width>b.x&&label.y<b.y+b.height&&label.y+label.height>b.y})
+       return inside&&!overlap?[]:[n.querySelector('title').textContent]
+     }))
+     assert.deepEqual(intersectingLabels,[],'node cards and proportional edge anchors must not intersect labels')
      const first=page.locator('.av-flow').first()
      const highlight=first.locator('button[data-av-path]').first()
      await highlight.focus()
