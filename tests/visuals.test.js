@@ -98,3 +98,16 @@ test('direct generic Sankey rendering cannot inject SVG attributes from a custom
  const model={total:2,stages:[{id:'a',label:'<stage>',registry:{a:['<unsafe>','red" onclick="evil()']}},{id:'b',label:'b'}],paths:[{states:['a','b'],capture:'full',count:2}]}
  const html=V.renderSankey(model);assert.doesNotMatch(html,/onclick=|<unsafe>|<stage>/);assert.match(html,/&lt;unsafe&gt;/)
 })
+
+test('flow binds the exact semantic-v2 snapshot, including coverage and every aggregate',async()=>{
+ const f=fixture(), sem=require('../examples/synthetic-semantic.json')
+ assert.equal(await V.verifyFlowDigest(f),true)
+ assert.equal(await V.verifySemanticDigest(f,sem),true)
+ const tampered=structuredClone(sem);tampered.topics.inference++;tampered.topics.agents--
+ assert.equal(await V.verifySemanticDigest(f,tampered),false)
+ assert.equal(await V.verifySemanticDigest(f,{...sem,generated_at:'2026-12-25T00:00:00Z'}),false)
+ assert.equal(await V.verifySemanticDigest(f,{...sem,raw:'private text'}),false)
+ const bad=structuredClone(f);delete bad.semantic_digest
+ assert.equal(V.validateFlow(bad).ok,false)
+ assert.equal(await V.verifySemanticDigest(bad,sem),false)
+})

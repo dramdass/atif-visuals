@@ -89,10 +89,11 @@ const ATIFVisuals = (() => {
     const errors=[]
     const require=(condition,message)=>{if(!condition)errors.push(message);return condition}
     if(!require(dict(f)&&f.schema==='atif-analytics/flow-v1','unsupported or absent flow schema'))return {ok:false,errors}
-    require(exactKeys(f,['schema','classifier','generated_at','inputs','sessions','coverage','privacy','intent_resolution','intervention','trajectories','snapshot_digest']),'unexpected or missing snapshot fields')
+    require(exactKeys(f,['schema','classifier','generated_at','inputs','sessions','coverage','privacy','intent_resolution','intervention','trajectories','snapshot_digest','semantic_digest']),'unexpected or missing snapshot fields')
     require(typeof f.classifier==='string'&&/^[a-z0-9][a-z0-9._-]{0,95}$/.test(f.classifier),'invalid classifier version')
     require(typeof f.generated_at==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(f.generated_at),'invalid generation timestamp')
     require(typeof f.snapshot_digest==='string'&&/^[0-9a-f]{64}$/.test(f.snapshot_digest),'invalid snapshot digest')
+    require(typeof f.semantic_digest==='string'&&/^[0-9a-f]{64}$/.test(f.semantic_digest),'invalid companion semantic digest')
     require(count(f.inputs)&&count(f.sessions)&&f.sessions<=f.inputs,'invalid input or session denominator')
     const keyedCounts=(obj,keys)=>exactKeys(obj,keys)&&keys.every(k=>own(obj,k)&&count(obj[k]))
     if(require(keyedCounts(f.coverage,COVERAGE_KEYS),'invalid coverage table'))require(sum(COVERAGE_KEYS.slice(1).map(k=>f.coverage[k]))===f.coverage.discovered&&!f.coverage.pending&&!f.coverage.failed,'incomplete or inconsistent coverage')
@@ -147,12 +148,30 @@ const ATIFVisuals = (() => {
     if(dict(x))return '{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+stableJSON(x[k])).join(',')+'}'
     return JSON.stringify(x)
   }
+  async function sha256Canonical(payload) {
+    // Python's ensure_ascii=True emits escaped UTF-16 code units in JSON.
+    // All current closed labels and field names are ASCII, but retain the
+    // same canonical escaping if accepted metadata strings evolve.
+    const canonical=stableJSON(payload).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))
+    const bytes=await globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical))
+    return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
+  }
   async function verifyFlowDigest(f) {
     if(!validateFlow(f).ok||!globalThis.crypto?.subtle)return false
     const payload=Object.fromEntries(Object.entries(f).filter(([k])=>!['generated_at','snapshot_digest'].includes(k)))
-    const bytes=await globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(stableJSON(payload)))
-    const got=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
-    return got===f.snapshot_digest
+    return await sha256Canonical(payload)===f.snapshot_digest
+  }
+  async function verifySemanticDigest(f,semantic) {
+    // This binds the flow to the exact validated semantic aggregate. The
+    // consumer still validates the semantic-v2 schema before calling.
+    if(!await verifyFlowDigest(f)||!exactKeys(semantic,['schema','classifier','generated_at','inputs','sessions','topics','resolution','intents','followthrough','formal','by_intent','sources','coverage'])||semantic.schema!=='atif-analytics/semantic-v2')return false
+    if(!['classifier','generated_at','inputs','sessions'].every(k=>semantic[k]===f[k])||stableJSON(semantic.coverage)!==stableJSON(f.coverage))return false
+    const intentKeys=INTERVENTION_IDS.filter(k=>k!=='suppressed')
+    const obsKeys=['tool_activity','response_only','no_response']
+    if(!dict(semantic.intents)||!dict(semantic.followthrough)||!intentKeys.every(k=>count(semantic.intents[k]))||!obsKeys.every(k=>count(semantic.followthrough[k]))||!count(semantic.intents.other))return false
+    if(sum(intentKeys.map(k=>semantic.intents[k]))!==f.intervention.total||sum(obsKeys.map(k=>semantic.followthrough[k]))!==f.intervention.observable||semantic.intents.other!==f.intent_resolution.explicit_other+f.intent_resolution.abstained)return false
+    const payload=Object.fromEntries(Object.entries(semantic).filter(([k])=>k!=='generated_at'))
+    try{return await sha256Canonical(payload)===f.semantic_digest}catch{return false}
   }
   function assertFlow(f){const result=validateFlow(f);if(!result.ok)throw new TypeError('invalid ATIF flow: '+result.errors.join('; '))}
   const sortPaths=(paths,stages)=>paths.sort((a,b)=>{
@@ -291,6 +310,6 @@ const ATIFVisuals = (() => {
     const ready=()=>bind(document)
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready()
   }
-  return Object.freeze({version:VERSION,validateFlow,verifyFlowDigest,renderTopicMap,renderStrip,interventionModel,trajectoryModel,layoutSankey,renderSankey,renderFlow,bind})
+  return Object.freeze({version:VERSION,validateFlow,verifyFlowDigest,verifySemanticDigest,renderTopicMap,renderStrip,interventionModel,trajectoryModel,layoutSankey,renderSankey,renderFlow,bind})
 })()
 if(typeof module==='object'&&module.exports)module.exports=ATIFVisuals

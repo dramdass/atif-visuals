@@ -1,6 +1,6 @@
 {
   "schema": "atif-analytics/flow-v1",
-  "classifier": "synthetic-fixture",
+  "classifier": "bge-small-en-v1.5-qwen4b-context-v7",
   "generated_at": "2026-12-24T00:00:00Z",
   "inputs": 100,
   "sessions": 20,
@@ -101,5 +101,6 @@
       }
     ]
   },
-  "snapshot_digest": "07d6f3bb3f7e9202f80de877bfdee3a736303f790dec6cb4c19aa9a369b77dc1"
+  "snapshot_digest": "ece18561bf4667e56a78a466b4ee8a8239664d8fbc737f1fa7798c83df3ed126",
+  "semantic_digest": "3f9cd83597d8e5817a8c0e4147ffedd173fd84084da99cb542aa6532a85e8614"
 }

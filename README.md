@@ -19,8 +19,9 @@ The same classic JavaScript file runs in a browser or a server renderer. Copy th
 ```js
 const V = require('./atif-visuals.js')
 const snapshot = require('./examples/synthetic-flow.json')
+const semantic = require('./examples/synthetic-semantic.json')
 async function render() {
-  if (!await V.verifyFlowDigest(snapshot)) throw new Error('Invalid flow snapshot')
+  if (!await V.verifySemanticDigest(snapshot, semantic)) throw new Error('Invalid or mismatched snapshots')
   return V.renderFlow(snapshot, {idPrefix: 'collaboration', headingLevel: 2})
 }
 ```
@@ -33,6 +34,7 @@ A classic browser script exposes `ATIFVisuals` to subsequent classic scripts and
 |---|---|
 | `validateFlow(snapshot)` | Returns `{ok, errors}`; checks closed labels, integer counts, denominators, privacy threshold and impossible capture/action combinations. Unsupported schemas fail closed. |
 | `verifyFlowDigest(snapshot)` | Async integrity check: validates then computes SHA-256 over the canonical public payload (excludes generation timestamp and digest). Use before accepting a fetched or embedded snapshot. |
+| `verifySemanticDigest(flow, semantic)` | Async companion check: verifies flow digest and matching semantic-v2 digest, generation metadata, coverage, intervention and intent denominators. Validate semantic-v2's own schema before calling. |
 | `renderFlow(snapshot, options)` | Two Sankey visualizations and path tables; invalid or missing input displays an unavailable state rather than fabricating paths. Options: `idPrefix`, `headingLevel` (2–6), `tableOpen` (default false). |
 | `renderTopicMap(rows,total,options)` | Compact proportional SVG, one mark per input; rows have unique `id`, `count`, hexadecimal `color`. Exact counts must sum to total. Limit: 10 million marks. Options: `idPrefix`, `className`, `title`, `description`. |
 | `renderStrip(rows,total,options)` | Proportional SVG strip. Rows have `count`, hexadecimal `color`; sum may not exceed denominator. Options: `className`, `description`. |
@@ -44,12 +46,12 @@ Theme with CSS custom properties `--av-ink`, `--av-quiet`, `--av-line`, `--av-ac
 
 ## Contract: `atif-analytics/flow-v1`
 
-See [synthetic-flow.json](examples/synthetic-flow.json) for a complete example. Input includes aggregate `inputs`, `sessions`, `coverage`, `privacy.min_count`, `intent_resolution`, `snapshot_digest`, `intervention` and `trajectories`.
+See [synthetic-flow.json](examples/synthetic-flow.json) for a complete example. Input includes aggregate `inputs`, `sessions`, `coverage`, `privacy.min_count`, `intent_resolution`, `snapshot_digest`, `semantic_digest`, `intervention` and `trajectories`.
 
 - Intervention paths are one window each, with closed `intent`, `capture`, mutually exclusive `action`, `next_move` and aggregated `count`. The renderer checks count conservation and accepts independently supplied exact `observable` (not inferable from pooled bins). History-only and message-only are not evidence of tool activity. Verification-like calls are recorded invocations, not proof or successful completion.
 - Trajectory paths count sessions over the first N recorded human inputs and a terminal state. Repeated categories remain at distinct stages. End-of-capture and privacy-pooled nodes carry forward to conserve the diagram's mass; this is not additional observed behavior.
 - Unknown intent, no next human input, end of capture, continuation, and suppression are separate. Paths below the threshold must be coarsened upstream. Only a single fully pooled path may be below the threshold when the entire denominator is smaller. Do not treat rendering checks as a privacy guarantee or attempt to recover suppressed counts using another snapshot.
-- Aggregate path labels come from the fixed registry. Unknown labels or invalid totals fail closed. Unexpected fields or incomplete source coverage fail closed. Validation does not replace the upstream privacy review. Verify the digest before accepting a snapshot; the synchronous renderer checks schema and conservation.
+- Aggregate path labels come from the fixed registry. Unknown labels or invalid totals fail closed. Unexpected fields or incomplete source coverage fail closed. Validation does not replace the upstream privacy review. Verify the flow digest and companion semantic digest before accepting paired snapshots; the synchronous renderer checks schema and conservation.
 
 The plots describe recorded behavior, not causal influence, success, quality or individual contributions. Missing captures remain explicit. Keep raw and private data off the public deployment.
 

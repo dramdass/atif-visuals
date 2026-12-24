@@ -1,0 +1,112 @@
+{
+  "schema": "atif-analytics/semantic-v2",
+  "classifier": "bge-small-en-v1.5-qwen4b-context-v7",
+  "generated_at": "2026-12-24T00:00:00Z",
+  "inputs": 100,
+  "sessions": 20,
+  "topics": {
+    "inference": 42,
+    "agents": 35,
+    "world": 0,
+    "cloud": 0,
+    "writing": 0,
+    "product": 0,
+    "career": 0,
+    "personal": 0,
+    "mixed": 0,
+    "coordination": 0,
+    "unknown": 23
+  },
+  "resolution": {
+    "direct": 77,
+    "context": 0,
+    "adjudicated": 0,
+    "mixed": 0,
+    "unresolved": 23
+  },
+  "intents": {
+    "hypothesis": 15,
+    "experimental_design": 5,
+    "architecture": 15,
+    "correction": 10,
+    "implementation": 20,
+    "question": 10,
+    "approval": 5,
+    "other": 20
+  },
+  "followthrough": {
+    "tool_activity": 25,
+    "response_only": 5,
+    "no_response": 10,
+    "history_only": 25,
+    "message_only": 0,
+    "verification_activity": 15
+  },
+  "formal": {
+    "inputs": 0,
+    "sessions": 0,
+    "history_only": 0,
+    "model_check_activity": 0
+  },
+  "by_intent": {
+    "hypothesis": {
+      "tool_activity": 15,
+      "response_only": 0,
+      "no_response": 0,
+      "history_only": 0,
+      "message_only": 0,
+      "verification_activity": 15
+    },
+    "experimental_design": {
+      "tool_activity": 0,
+      "response_only": 5,
+      "no_response": 0,
+      "history_only": 0,
+      "message_only": 0,
+      "verification_activity": 0
+    },
+    "architecture": {
+      "tool_activity": 0,
+      "response_only": 0,
+      "no_response": 0,
+      "history_only": 15,
+      "message_only": 0,
+      "verification_activity": 0
+    },
+    "correction": {
+      "tool_activity": 10,
+      "response_only": 0,
+      "no_response": 0,
+      "history_only": 0,
+      "message_only": 0,
+      "verification_activity": 0
+    },
+    "implementation": {
+      "tool_activity": 0,
+      "response_only": 0,
+      "no_response": 10,
+      "history_only": 10,
+      "message_only": 0,
+      "verification_activity": 0
+    }
+  },
+  "sources": [
+    {
+      "harness": "Claude",
+      "inputs": 60,
+      "sessions": 10
+    },
+    {
+      "harness": "Claude History",
+      "inputs": 40,
+      "sessions": 10
+    }
+  ],
+  "coverage": {
+    "discovered": 20,
+    "processed": 20,
+    "failed": 0,
+    "skipped": 0,
+    "pending": 0
+  }
+}
