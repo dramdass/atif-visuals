@@ -1,0 +1,100 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const V = require('../atif-visuals.js')
+const fixture = () => JSON.parse(fs.readFileSync(require.resolve('../examples/synthetic-flow.json')))
+test('valid flow retains exact totals and observable denominator', () => {
+  const f = fixture()
+  assert.equal(V.validateFlow(f).ok, true)
+  const m = V.interventionModel(f)
+  assert.equal(m.total, 65)
+  assert.equal(m.observable, 40)
+  assert.equal(m.paths.reduce((n,p)=>n+p.count,0),65)
+  assert.deepEqual(m.paths[0].states,['hypothesis','verification_like','correction'])
+  const layout=V.layoutSankey(m)
+  for(const stage of layout.stages) assert.equal(stage.nodes.reduce((n,x)=>n+x.count,0),65)
+  assert.equal(layout.ribbons.length,m.paths.length)
+  assert.ok(layout.ribbons.every(p=>p.segments.length===2))
+})
+test('trajectory repeats use stage-local nodes and terminal/carry states',()=>{
+ const m=V.trajectoryModel(fixture())
+ const l=V.layoutSankey(m)
+ assert.equal(m.total,20)
+ assert.equal(m.stages.length,5)
+ assert.deepEqual(m.paths[0].states,['hypothesis','correction','correction','end_of_capture','end_of_capture'])
+ assert.equal(l.stages[1].nodes.find(n=>n.id==='correction').count,10)
+ assert.equal(l.stages[2].nodes.find(n=>n.id==='correction').count,10)
+ assert.ok(l.stages.every(s=>s.nodes.reduce((a,n)=>a+n.count,0)===20))
+ assert.notEqual(l.stages[1].nodes.find(n=>n.id==='correction').x,l.stages[2].nodes.find(n=>n.id==='correction').x)
+})
+test('reject broken totals, duplicates, unknown labels, unsafe counts and impossible action',()=>{
+ for(const mutate of [
+  f=>f.intervention.total++,
+  f=>f.intervention.observable=66,
+  f=>f.intervention.paths.push({...f.intervention.paths[0]}),
+  f=>f.intervention.paths[0].intent='<img onerror=x>',
+  f=>f.intervention.paths[0].count=1.5,
+  f=>f.intervention.paths[0].action='not_observable',
+  f=>f.intervention.paths[0].count=-1,
+  f=>f.intervention.paths[0].count=Number.MAX_SAFE_INTEGER+1,
+  f=>f.trajectories.paths[0].moves=['correction','end_of_capture','approval'],
+  f=>f.trajectories.paths[0].moves=['correction'],
+  f=>f.coverage.discovered++,
+  f=>f.intent_resolution.abstained++,
+  f=>f.privacy.min_count=20,
+ ]) { const f=fixture(); mutate(f); assert.equal(V.validateFlow(f).ok,false,JSON.stringify(f)); }
+})
+test('flow HTML has readable denominators, exclusive states and path tables; no raw extensions',()=>{
+ const f=fixture()
+ const html=V.renderFlow(f,{idPrefix:'demo'})
+ const bad={...f,raw:'PRIVATE_TEXT_NOT_FOR_RENDER'}
+ assert.equal(V.validateFlow(bad).ok,false)
+ assert.match(V.renderFlow(bad),/unavailable/)
+ assert.doesNotMatch(V.renderFlow(bad),/PRIVATE_TEXT_NOT_FOR_RENDER/)
+ assert.match(html,/40 of 65/)
+ assert.match(html,/Tool activity not observable/)
+ assert.match(html,/Verification-like call/)
+ assert.match(html,/No next human input recorded/)
+ assert.match(html,/Unknown intent/)
+ assert.match(html,/Other\/suppressed/)
+ assert.match(html,/<table role="table"/)
+ assert.match(html,/data-av-path=/)
+ assert.match(html,/aria-pressed="false"/)
+ assert.doesNotMatch(html,/PRIVATE_TEXT_NOT_FOR_RENDER/)
+ assert.doesNotMatch(html,/NaN|Infinity|onclick=|style=/)
+ assert.match(V.renderFlow(null),/unavailable/)
+})
+test('empty flow is valid and renders explicit empty state',()=>{
+ const f=fixture(); f.inputs=0; f.sessions=0; f.intervention={total:0,observable:0,paths:[]};f.trajectories={total:0,max_inputs:4,paths:[]}; f.intent_resolution={classified:0,explicit_other:0,abstained:0}
+ assert.equal(V.validateFlow(f).ok,true)
+ assert.match(V.renderFlow(f),/No intervention windows/)
+})
+test('compact chart renders legacy CSS hooks and escapes labels',()=>{
+ const rows=[{id:'a',name:'A',count:12,color:'#a34'},{id:'b',name:'<B>',count:8,color:'#334455'}]
+ const svg=V.renderTopicMap(rows,20,{idPrefix:'chat-map',className:'chat-topic-map'})
+ assert.match(svg,/class="av-topic-map chat-topic-map"/)
+ assert.match(svg,/data-topic="a"/)
+ assert.match(svg,/id="chat-map-title"/)
+ assert.match(svg,/viewBox=/)
+ assert.match(V.renderStrip(rows,20,{description:'<unsafe &>',className:'chat-steer-strip'}),/&lt;unsafe &amp;&gt;/)
+ assert.throws(()=>V.renderTopicMap(rows,21))
+ assert.throws(()=>V.renderTopicMap([{...rows[0],color:'red" onclick="evil()'}],12))
+ assert.throws(()=>V.renderTopicMap([{...rows[0],id:'bad"'}],12))
+ assert.throws(()=>V.renderTopicMap(rows,20,{idPrefix:'oops"'}))
+ assert.throws(()=>V.renderStrip(rows,19))
+})
+test('deterministic SVG independent of input order and no overflow on tiny values',()=>{
+ const f=fixture();const a=V.renderFlow(f);f.intervention.paths.reverse();f.trajectories.paths.reverse();assert.equal(V.renderFlow(f),a)
+ const tiny={total:1,observable:1,stages:[{label:'a',id:'a'},{label:'b',id:'b'}],paths:[{states:['a','b'],count:1}]}
+ assert.equal(V.layoutSankey(tiny).ribbons[0].segments.length,1)
+})
+
+test('cryptographic digest matches producer canonical payload and rejects tampering',async()=>{
+ const f=fixture();assert.equal(await V.verifyFlowDigest(f),true)
+ f.classifier='modified';assert.equal(V.validateFlow(f).ok,true);assert.equal(await V.verifyFlowDigest(f),false)
+})
+
+test('direct generic Sankey rendering cannot inject SVG attributes from a custom registry',()=>{
+ const model={total:2,stages:[{id:'a',label:'<stage>',registry:{a:['<unsafe>','red" onclick="evil()']}},{id:'b',label:'b'}],paths:[{states:['a','b'],capture:'full',count:2}]}
+ const html=V.renderSankey(model);assert.doesNotMatch(html,/onclick=|<unsafe>|<stage>/);assert.match(html,/&lt;unsafe&gt;/)
+})

@@ -1,0 +1,105 @@
+{
+  "schema": "atif-analytics/flow-v1",
+  "classifier": "synthetic-fixture",
+  "generated_at": "2026-12-24T00:00:00Z",
+  "inputs": 100,
+  "sessions": 20,
+  "coverage": {
+    "discovered": 20,
+    "processed": 20,
+    "failed": 0,
+    "skipped": 0,
+    "pending": 0
+  },
+  "privacy": {
+    "min_count": 5
+  },
+  "intent_resolution": {
+    "classified": 80,
+    "explicit_other": 10,
+    "abstained": 10
+  },
+  "intervention": {
+    "total": 65,
+    "observable": 40,
+    "paths": [
+      {
+        "intent": "hypothesis",
+        "capture": "full",
+        "action": "verification_like",
+        "next_move": "correction",
+        "count": 15
+      },
+      {
+        "intent": "correction",
+        "capture": "full",
+        "action": "tool_activity",
+        "next_move": "correction",
+        "count": 10
+      },
+      {
+        "intent": "experimental_design",
+        "capture": "full",
+        "action": "response_only",
+        "next_move": "unknown",
+        "count": 5
+      },
+      {
+        "intent": "implementation",
+        "capture": "full",
+        "action": "no_response",
+        "next_move": "none",
+        "count": 10
+      },
+      {
+        "intent": "architecture",
+        "capture": "history_only",
+        "action": "not_observable",
+        "next_move": "approval",
+        "count": 15
+      },
+      {
+        "intent": "suppressed",
+        "capture": "suppressed",
+        "action": "suppressed",
+        "next_move": "suppressed",
+        "count": 10
+      }
+    ]
+  },
+  "trajectories": {
+    "total": 20,
+    "max_inputs": 4,
+    "paths": [
+      {
+        "capture": "full",
+        "moves": [
+          "hypothesis",
+          "correction",
+          "correction",
+          "end_of_capture"
+        ],
+        "count": 10
+      },
+      {
+        "capture": "history_only",
+        "moves": [
+          "implementation",
+          "approval",
+          "architecture",
+          "correction",
+          "continues_beyond_prefix"
+        ],
+        "count": 5
+      },
+      {
+        "capture": "suppressed",
+        "moves": [
+          "suppressed"
+        ],
+        "count": 5
+      }
+    ]
+  },
+  "snapshot_digest": "07d6f3bb3f7e9202f80de877bfdee3a736303f790dec6cb4c19aa9a369b77dc1"
+}

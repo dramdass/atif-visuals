@@ -1,0 +1,10 @@
+{
+  "name": "atif-visuals",
+  "version": "0.1.0",
+  "description": "Privacy-preserving visualizations for ATIF aggregate analytics",
+  "license": "MIT",
+  "main": "atif-visuals.js",
+  "files": ["atif-visuals.js", "atif-visuals.css", "README.md", "LICENSE"],
+  "scripts": {"test": "node --test tests/*.test.js", "demo": "node examples/build-demo.js"},
+  "engines": {"node": ">=20"}
+}

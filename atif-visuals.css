@@ -1,0 +1,68 @@
+/* ATIF Visuals 0.1.0 — host supplies its typography, color and layout. */
+.av-atlas {
+  --av-ink: var(--ink, #201e1a);
+  --av-quiet: var(--quiet, #58534a);
+  --av-line: var(--line, #d8d3c9);
+  --av-accent: var(--accent, #a94a27);
+  --av-bg: var(--page, #f7f6f2);
+  color: var(--av-ink);
+  font: inherit;
+}
+.av-panel { border-block-start: 1px solid var(--av-line); padding-block: 1.5rem; }
+.av-panel h2,.av-panel h3,.av-panel h4,.av-panel h5,.av-panel h6 { line-height:1.25; margin:.1rem 0 .65rem; }
+.av-panel-deck { margin-block: .55rem .85rem; }
+.av-note { color: var(--av-quiet); font-size:.9rem; line-height:1.5; max-width:75ch; margin:.5rem 0; }
+.av-scroll { max-width:100%; overflow-x:auto; overscroll-behavior-inline:contain; }
+.av-plot { border:1px solid var(--av-line); border-radius:.2rem; margin-block:.75rem; scrollbar-gutter:stable; }
+.av-sankey { display:block; width:100%; min-width:760px; height:auto; }
+.av-topic-map { display:block; width:100%; height:auto; }
+.av-strip { display:block; width:100%; height:18px; }
+.av-stage-label,.av-node-label { fill:var(--av-ink); font-family:inherit; font-size:11px; font-weight:600; }
+.av-stage-label { font-size:12px; }
+.av-node-count { font-weight:400; font-size:10px; }
+.av-ribbon { opacity:.46; transition:opacity 160ms ease; }
+.av-ribbon:hover,.av-ribbon.av-active { opacity:.93; }
+.av-has-focus .av-ribbon:not(.av-active) { opacity:.075; }
+.av-paths { margin-block:1rem; }
+.av-paths summary { cursor:pointer; font-weight:600; }
+.av-paths button { appearance:none; font:inherit; color:inherit; background:var(--av-bg); border:1px solid var(--av-line); border-radius:.15rem; min-height:2.4rem; padding:.32rem .55rem; cursor:pointer; }
+.av-paths button[aria-pressed="true"] { border-color:var(--av-accent); color:var(--av-accent); font-weight:600; }
+.av-paths button:hover { border-color:var(--av-accent); }
+.av-paths button:focus-visible,.av-paths summary:focus-visible,.av-plot:focus-visible { outline:2px solid var(--av-accent); outline-offset:3px; }
+.av-table-controls { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; margin-block:.75rem; }
+.av-status { color:var(--av-quiet); font-size:.85rem; }
+.av-paths table { border-collapse:collapse; width:100%; min-width:530px; font-size:.82rem; line-height:1.45; }
+.av-paths th,.av-paths td { padding:.48rem .6rem; border-bottom:1px solid var(--av-line); text-align:start; vertical-align:top; }
+.av-paths th { color:var(--av-quiet); font-weight:600; }
+.av-paths td.av-count { white-space:nowrap; text-align:end; font-variant-numeric:tabular-nums; }
+.av-sr-only { position:absolute!important; width:1px!important; height:1px!important; padding:0!important; margin:-1px!important; overflow:hidden!important; clip:rect(0,0,0,0)!important; white-space:nowrap!important; border:0!important; }
+@media (max-width:620px) {
+  .av-panel { padding-block:1.1rem; }
+  .av-note { font-size:.84rem; }
+  .av-sankey { min-width:760px; }
+  .av-paths table { min-width:510px; }
+}
+@media (prefers-reduced-motion:reduce) { .av-ribbon { transition:none; } }
+@media print { .av-sankey { min-width:0; } .av-plot,.av-scroll { overflow:visible; } .av-paths button { display:none; } }
+
+/* Keep node labels readable at native chart size on narrow viewports. */
+.av-sankey { min-width:880px; }
+.av-sankey[data-av-columns="4"] { min-width:896px; }
+.av-sankey[data-av-columns="5"] { min-width:1120px; }
+.av-sankey[data-av-columns="6"] { min-width:1344px; }
+.av-sankey[data-av-columns="7"] { min-width:1568px; }
+.av-sankey[data-av-columns="8"] { min-width:1792px; }
+.av-sankey[data-av-columns="9"] { min-width:2016px; }
+@media (max-width:620px) {
+  /* Preserve a native table with scoped headers, but make each row a
+     readable stacked view so exact counts are visible without side-scrolling. */
+  .av-paths table { min-width:0; display:block; }
+  .av-paths thead { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
+  .av-paths tbody,.av-paths tr { display:block; }
+  .av-paths tr { padding:.45rem 0; border-bottom:1px solid var(--av-line); }
+  .av-paths td { border:0; display:grid; grid-template-columns:minmax(0,36%) minmax(0,1fr); align-items:baseline; gap:.5rem; padding:.24rem 0; overflow-wrap:anywhere; }
+  .av-paths td[data-label]::before { content:attr(data-label); color:var(--av-quiet); font-size:.76rem; font-weight:600; }
+  .av-paths td:not([data-label]) { display:block; }
+  .av-paths td.av-count { text-align:start; }
+}
+@media print { .av-sankey[data-av-columns] {min-width:0;} }

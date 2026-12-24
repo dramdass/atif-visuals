@@ -1,0 +1,296 @@
+/* ATIF Visuals 0.1.0 — MIT. Render closed-label aggregate snapshots only. */
+const ATIFVisuals = (() => {
+  'use strict'
+  const VERSION='0.1.0'
+  const COUNT_LIMIT=Number.MAX_SAFE_INTEGER
+  const MAP_LIMIT=10000000
+  const INTENTS={
+    hypothesis:['Hypotheses & alternatives','#a94a27'],
+    experimental_design:['Evaluation & experiment design','#365a57'],
+    architecture:['Architecture decisions','#667ea3'],
+    correction:['Corrections & constraints','#ab7f98'],
+    implementation:['Implementation requests','#78844d'],
+    question:['Questions','#a18d60'],
+    approval:['Approvals & continuations','#c3aa8a'],
+    other:['Other intent','#948176'],
+    unknown:['Unknown intent','#bdb7ac'],
+    none:['No next human input recorded','#c9c5bd'],
+    end_of_capture:['End of capture','#c9c5bd'],
+    continues_beyond_prefix:['Continues beyond prefix','#667ea3'],
+    suppressed:['Other/suppressed','#948176'],
+  }
+  const ACTIONS={
+    verification_like:['Verification-like call','#365a57'],
+    tool_activity:['Other tool activity','#78844d'],
+    response_only:['Response only','#667ea3'],
+    no_response:['No response recorded','#a18d60'],
+    not_observable:['Tool activity not observable','#bdb7ac'],
+    suppressed:['Other/suppressed','#948176'],
+  }
+  const CAPTURES={
+    full:['Full response trace','#365a57'],
+    history_only:['History-only','#bdb7ac'],
+    message_only:['Message-only','#a18d60'],
+    suppressed:['Other/suppressed','#948176'],
+  }
+  const INTERVENTION_IDS=['hypothesis','experimental_design','architecture','correction','implementation','suppressed']
+  const MOVE_IDS=['hypothesis','experimental_design','architecture','correction','implementation','question','approval','other','unknown','suppressed']
+  const TERMINAL_IDS=['end_of_capture','continues_beyond_prefix']
+  const COVERAGE_KEYS=['discovered','processed','failed','skipped','pending']
+  const own=(o,k)=>o!==null&&typeof o==='object'&&Object.hasOwn(o,k)
+  const dict=o=>o!==null&&typeof o==='object'&&!Array.isArray(o)
+  const exactKeys=(o,keys)=>dict(o)&&Object.keys(o).length===keys.length&&keys.every(k=>own(o,k))
+  const count=n=>Number.isSafeInteger(n)&&n>=0&&n<=COUNT_LIMIT
+  const positive=n=>count(n)&&n>0
+  const sum=values=>values.reduce((a,b)=>a+b,0)
+  const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c])
+  const number=n=>Number(n).toLocaleString('en-US')
+  const pct=(n,t)=>t?(100*n/t).toFixed(1)+'%':'—'
+  const idSafe=s=>typeof s==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{0,100}$/.test(s)
+  const colorSafe=s=>typeof s==='string'&&/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(s)
+  const cls=(base,more)=>{ if(more===undefined||more==='')return base; if(typeof more!=='string'||!more.split(/\s+/).every(idSafe))throw new TypeError('invalid CSS class');return base+' '+more }
+  const prefix=(value,fallback)=>{const p=value??fallback;if(!idSafe(p))throw new TypeError('invalid ID prefix');return p}
+  const label=(map,key)=>own(map,key)&&typeof map[key]?.[0]==='string'?map[key][0]:String(key)
+  const color=(map,key)=>own(map,key)&&colorSafe(map[key]?.[1])?map[key][1]:'#948176'
+  const order=(map,key)=>Object.keys(map).indexOf(key)
+  const allowed=(map,k)=>typeof k==='string'&&own(map,k)
+  const compareKey=(map,a,b)=>order(map,a)-order(map,b)||String(a).localeCompare(String(b),'en')
+  function assertRows(rows,total,idRequired,exact=true) {
+    if(!Array.isArray(rows)||rows.length>1000||!count(total))throw new TypeError('invalid aggregate chart input')
+    const ids=new Set()
+    for(const row of rows) {
+      if(!row||!count(row.count)||!colorSafe(row.color))throw new TypeError('invalid aggregate chart row')
+      if(idRequired){if(!idSafe(row.id)||ids.has(row.id))throw new TypeError('invalid or repeated chart row ID');ids.add(row.id)}
+    }
+    const s=sum(rows.map(r=>r.count))
+    if(!count(s)||s>total||(exact&&s!==total))throw new RangeError('chart counts do not match denominator')
+  }
+  function renderTopicMap(rows,total,options={}) {
+    assertRows(rows,total,true)
+    if(total>MAP_LIMIT)throw new RangeError('dot map exceeds 10 million marks')
+    const p=prefix(options.idPrefix,'av-map')
+    const columns=Math.max(1,Math.ceil(Math.sqrt(total*1.72))),pitch=4,lines=Math.max(1,Math.ceil(total/columns))
+    let used=0
+    const defs=rows.map(t=>'<pattern id="'+p+'-dots-'+t.id+'" width="4" height="4" patternUnits="userSpaceOnUse"><rect x=".35" y=".35" width="3.3" height="3.3" rx=".45" fill="'+t.color+'"/></pattern>').join('')
+    const bands=rows.map(t=>{
+      let left=t.count,d=''
+      while(left>0){const r=Math.floor(used/columns),c=used%columns,n=Math.min(left,columns-c);d+='M'+(c*pitch)+' '+(r*pitch)+'h'+(n*pitch)+'v'+pitch+'h-'+(n*pitch)+'z ';used+=n;left-=n}
+      return '<path data-topic="'+t.id+'" fill="url(#'+p+'-dots-'+t.id+')" d="'+d+'"/>'
+    }).join('')
+    return '<svg class="'+cls('av-topic-map',options.className)+'" viewBox="0 0 '+columns*pitch+' '+lines*pitch+'" role="img" aria-labelledby="'+p+'-title '+p+'-desc"><title id="'+p+'-title">'+esc(options.title??number(total)+' inputs mapped by topic')+'</title><desc id="'+p+'-desc">'+esc(options.description??'Each mark represents one recorded human input. Grouped by inferred topic, not time. The adjacent legend provides counts and shares.')+'</desc><defs>'+defs+'</defs>'+bands+'</svg>'
+  }
+  function renderStrip(rows,total,options={}) {
+    assertRows(rows,total,false,false)
+    let x=0
+    const marks=rows.map(t=>{const w=total?t.count/total*1000:0;const mark='<rect x="'+x.toFixed(4)+'" y="0" width="'+w.toFixed(4)+'" height="18" fill="'+t.color+'"/>';x+=w;return mark}).join('')
+    return '<svg class="'+cls('av-strip',options.className)+'" viewBox="0 0 1000 18" preserveAspectRatio="none" role="img" aria-label="'+esc(options.description??'Aggregate distribution')+'">'+marks+'</svg>'
+  }
+  function validateFlow(f) {
+    const errors=[]
+    const require=(condition,message)=>{if(!condition)errors.push(message);return condition}
+    if(!require(dict(f)&&f.schema==='atif-analytics/flow-v1','unsupported or absent flow schema'))return {ok:false,errors}
+    require(exactKeys(f,['schema','classifier','generated_at','inputs','sessions','coverage','privacy','intent_resolution','intervention','trajectories','snapshot_digest']),'unexpected or missing snapshot fields')
+    require(typeof f.classifier==='string'&&/^[a-z0-9][a-z0-9._-]{0,95}$/.test(f.classifier),'invalid classifier version')
+    require(typeof f.generated_at==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(f.generated_at),'invalid generation timestamp')
+    require(typeof f.snapshot_digest==='string'&&/^[0-9a-f]{64}$/.test(f.snapshot_digest),'invalid snapshot digest')
+    require(count(f.inputs)&&count(f.sessions)&&f.sessions<=f.inputs,'invalid input or session denominator')
+    const keyedCounts=(obj,keys)=>exactKeys(obj,keys)&&keys.every(k=>own(obj,k)&&count(obj[k]))
+    if(require(keyedCounts(f.coverage,COVERAGE_KEYS),'invalid coverage table'))require(sum(COVERAGE_KEYS.slice(1).map(k=>f.coverage[k]))===f.coverage.discovered&&!f.coverage.pending&&!f.coverage.failed,'incomplete or inconsistent coverage')
+    const k=f.privacy?.min_count
+    require(exactKeys(f.privacy,['min_count'])&&Number.isSafeInteger(k)&&k>=2,'invalid privacy threshold')
+    if(require(keyedCounts(f.intent_resolution,['classified','explicit_other','abstained']),'invalid intent resolution table')){
+      require(sum(['classified','explicit_other','abstained'].map(x=>f.intent_resolution[x]))===f.inputs,'intent resolution does not conserve inputs')
+    }
+    const a=f.intervention
+    if(require(exactKeys(a,['total','observable','paths'])&&count(a.total)&&count(a.observable)&&a.observable<=a.total&&a.total<=f.inputs&&Array.isArray(a.paths)&&a.paths.length<=10000,'invalid intervention denominator or paths')){
+      const keys=new Set(),strata=new Map()
+      let knownVisible=0,knownHidden=0
+      for(const p of a.paths){
+        if(!require(exactKeys(p,['intent','capture','action','next_move','count'])&&INTERVENTION_IDS.includes(p.intent)&&allowed(CAPTURES,p.capture)&&allowed(ACTIONS,p.action)&&([...MOVE_IDS,'none'].includes(p.next_move))&&positive(p.count),'invalid intervention path'))continue
+        const key=[p.intent,p.capture,p.action,p.next_move].join('/')
+        require(!keys.has(key),'duplicate intervention path');keys.add(key)
+        const pooled=[p.intent,p.capture,p.action,p.next_move].every(x=>x==='suppressed')
+        require(pooled||!([p.intent,p.capture,p.action].includes('suppressed')),'invalid partially suppressed intervention path')
+        require(p.count>=k||(pooled&&a.total<k&&a.paths.length===1),'intervention path below privacy threshold')
+        if(!pooled)require((p.action==='not_observable')===(p.capture!=='full'),'invalid capture/action combination')
+        const stratum=[p.intent,p.capture,p.action].join('/')
+        if(!strata.has(stratum))strata.set(stratum,new Set())
+        strata.get(stratum).add(p.next_move)
+        if(p.capture==='full')knownVisible+=p.count
+        else if(['history_only','message_only'].includes(p.capture))knownHidden+=p.count
+      }
+      for(const moves of strata.values())require(!moves.has('suppressed')||moves.size===1,'suppressed next-move stratum mixed with released paths')
+      require(sum(a.paths.map(p=>p?.count))===a.total,'intervention paths do not conserve counts')
+      require(knownVisible<=a.observable&&knownHidden<=a.total-a.observable,'observable denominator contradicts visible paths')
+    }
+    const t=f.trajectories
+    if(require(exactKeys(t,['total','max_inputs','paths'])&&count(t.total)&&t.total===f.sessions&&t.max_inputs===4&&Array.isArray(t.paths)&&t.paths.length<=10000,'invalid trajectory denominator or paths')){
+      const keys=new Set()
+      for(const p of t.paths){
+        if(!require(exactKeys(p,['capture','moves','count'])&&allowed(CAPTURES,p.capture)&&Array.isArray(p.moves)&&p.moves.length>0&&p.moves.length<=t.max_inputs+1&&positive(p.count),'invalid trajectory path'))continue
+        const key=[p.capture,...p.moves].join('/')
+        require(!keys.has(key),'duplicate trajectory path');keys.add(key)
+        const pooled=p.moves.length===1&&p.moves[0]==='suppressed'
+        if(!pooled) {
+          const terminal=p.moves.at(-1)
+          require(p.capture!=='suppressed'&&TERMINAL_IDS.includes(terminal)&&p.moves.length>=2&&p.moves.slice(0,-1).every(x=>MOVE_IDS.includes(x)&&x!=='suppressed'),'trajectory path lacks terminal or includes invalid intermediate move')
+          require(terminal!=='continues_beyond_prefix'||p.moves.length===t.max_inputs+1,'continued trajectory shorter than prefix')
+        }
+        require(p.count>=k||(pooled&&p.capture==='suppressed'&&t.total<k&&t.paths.length===1),'trajectory path below privacy threshold')
+      }
+      require(sum(t.paths.map(p=>p?.count))===t.total,'trajectory paths do not conserve counts')
+    }
+    return {ok:errors.length===0,errors:[...new Set(errors)]}
+  }
+  function stableJSON(x) {
+    if(Array.isArray(x))return '['+x.map(stableJSON).join(',')+']'
+    if(dict(x))return '{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+stableJSON(x[k])).join(',')+'}'
+    return JSON.stringify(x)
+  }
+  async function verifyFlowDigest(f) {
+    if(!validateFlow(f).ok||!globalThis.crypto?.subtle)return false
+    const payload=Object.fromEntries(Object.entries(f).filter(([k])=>!['generated_at','snapshot_digest'].includes(k)))
+    const bytes=await globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(stableJSON(payload)))
+    const got=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
+    return got===f.snapshot_digest
+  }
+  function assertFlow(f){const result=validateFlow(f);if(!result.ok)throw new TypeError('invalid ATIF flow: '+result.errors.join('; '))}
+  const sortPaths=(paths,stages)=>paths.sort((a,b)=>{
+    for(let i=0;i<stages.length;i++){
+      const c=compareKey(stages[i].registry||INTENTS,a.states[i],b.states[i]);if(c)return c
+    }
+    return compareKey(CAPTURES,a.capture,b.capture)||a.count-b.count
+  })
+  function interventionModel(f) {
+    assertFlow(f)
+    const stages=[{id:'intent',label:'Human intervention',registry:INTENTS},{id:'action',label:'Recorded agent action',registry:ACTIONS},{id:'next_move',label:'Next human input',registry:INTENTS}]
+    const paths=f.intervention.paths.map(p=>({states:[p.intent,p.action,p.next_move],capture:p.capture,count:p.count,original:[p.intent,p.action,p.next_move]}))
+    return {kind:'intervention',total:f.intervention.total,observable:f.intervention.observable,stages,paths:sortPaths(paths,stages)}
+  }
+  function trajectoryModel(f) {
+    assertFlow(f)
+    const n=f.trajectories.max_inputs+1
+    const stages=Array.from({length:n},(_,i)=>({id:'step-'+(i+1),label:i===n-1?'After input '+i:'Human input '+(i+1),registry:INTENTS}))
+    const paths=f.trajectories.paths.map(p=>{
+      const states=[...p.moves]
+      // Terminal and pooled states carry forward to keep every column's mass
+      // conserved. They are not additional observed turns.
+      while(states.length<n)states.push(states.at(-1))
+      return {states,capture:p.capture,count:p.count,original:[...p.moves]}
+    })
+    return {kind:'trajectory',total:f.trajectories.total,stages,paths:sortPaths(paths,stages)}
+  }
+  function layoutSankey(model) {
+    if(!model||!count(model.total)||!Array.isArray(model.stages)||model.stages.length<2||!Array.isArray(model.paths))throw new TypeError('invalid Sankey model')
+    const n=model.stages.length
+    if(n>10||model.paths.length>10000||model.paths.some(p=>!positive(p.count)||!Array.isArray(p.states)||p.states.length!==n||p.states.some(s=>!idSafe(s)))||sum(model.paths.map(p=>p.count))!==model.total)throw new TypeError('invalid Sankey paths')
+    const width=Math.max(880,n*224),margin=10,nodeWidth=142,top=35,bottom=10,gap=10
+    const totals=model.stages.map((s,i)=>{
+      const counts=new Map()
+      for(const p of model.paths)counts.set(p.states[i],(counts.get(p.states[i])||0)+p.count)
+      return [...counts].sort((a,b)=>compareKey(s.registry||INTENTS,a[0],b[0]))
+    })
+    const massHeight=345
+    const scale=model.total?massHeight/model.total:0
+    // Reserve label space separately from the exact ribbon thickness. This
+    // keeps rare but published states legible without overstating their mass.
+    const slot=(registry,id,c)=>Math.max(c*scale,breakLabel(label(registry,id),18).length*12+23)
+    const extents=totals.map((entries,i)=>sum(entries.map(([id,c])=>slot(model.stages[i].registry||INTENTS,id,c)))+Math.max(0,entries.length-1)*gap)
+    const extent=Math.max(massHeight,...extents)
+    const height=top+extent+bottom
+    const stages=model.stages.map((s,i)=>{
+      let y=top+(extent-extents[i])/2;const x=margin+i*((width-margin*2-nodeWidth)/(n-1))
+      const nodes=totals[i].map(([id,c])=>{
+        const h=c*scale,slotHeight=slot(s.registry||INTENTS,id,c),nodeY=y+(slotHeight-h)/2
+        const node={id,label:label(s.registry||INTENTS,id),color:color(s.registry||INTENTS,id),count:c,x,y:nodeY,labelY:y,h,w:nodeWidth,offset:nodeY}
+        y+=slotHeight+gap;return node
+      })
+      return {...s,x,nodes}
+    })
+    const ribbons=model.paths.map((p,index)=>{
+      const h=p.count*scale
+      const points=p.states.map((id,i)=>{
+        const node=stages[i].nodes.find(x=>x.id===id),y=node.offset;node.offset+=h
+        return {x:node.x,y,h,w:node.w}
+      })
+      const segments=points.slice(0,-1).map((a,i)=>{
+        const b=points[i+1],x1=a.x+a.w,x2=b.x,curve=(x1+x2)/2
+        const fmt=x=>x.toFixed(4)
+        return 'M'+fmt(x1)+' '+fmt(a.y)+'C'+fmt(curve)+' '+fmt(a.y)+' '+fmt(curve)+' '+fmt(b.y)+' '+fmt(x2)+' '+fmt(b.y)+'L'+fmt(x2)+' '+fmt(b.y+h)+'C'+fmt(curve)+' '+fmt(b.y+h)+' '+fmt(curve)+' '+fmt(a.y+h)+' '+fmt(x1)+' '+fmt(a.y+h)+'Z'
+      })
+      return {...p,index,segments,color:color(model.stages[0].registry||INTENTS,p.states[0])}
+    })
+    return {width,height,stages,ribbons,total:model.total}
+  }
+  function breakLabel(str,n=19) {
+    const lines=[];let line=''
+    for(const word of str.split(' ')){if(line&&line.length+word.length+1>n){lines.push(line);line=word}else line+=(line?' ':'')+word}
+    if(line)lines.push(line)
+    return lines.slice(0,3)
+  }
+  function renderSankey(model,options={}) {
+    const p=prefix(options.idPrefix,'av-sankey'),title=options.title??'Recorded aggregate paths'
+    const l=layoutSankey(model)
+    const desc='Each ribbon is an aggregate complete path, not an individual trajectory. Width represents count. Read the full paths and counts in the adjacent table.'
+    const stageHeads=l.stages.map(s=>'<text class="av-stage-label" x="'+s.x.toFixed(2)+'" y="18">'+esc(s.label)+'</text>').join('')
+    const ribbons=l.ribbons.map(r=>{
+      const description=r.states.map((state,i)=>label(l.stages[i].registry||INTENTS,state)).join(' → ')+' · '+label(CAPTURES,r.capture)+' · '+number(r.count)
+      return '<g class="av-ribbon" data-av-ribbon="'+r.index+'" fill="'+r.color+'"><title>'+esc(description)+'</title>'+r.segments.map(d=>'<path d="'+d+'"/>').join('')+'</g>'
+    }).join('')
+    const nodes=l.stages.map(s=>s.nodes.map(n=>{
+      const f=x=>x.toFixed(3),lines=breakLabel(n.label,18)
+      const text='<text class="av-node-label" x="'+f(n.x+7)+'" y="'+f(n.labelY+12)+'">'+lines.map((line,i)=>'<tspan x="'+f(n.x+7)+'" dy="'+(i?'12':'0')+'">'+esc(line)+'</tspan>').join('')+'<tspan class="av-node-count" x="'+f(n.x+7)+'" dy="13">'+number(n.count)+'</tspan></text>'
+      return '<g class="av-node"><title>'+esc(n.label+' · '+number(n.count))+'</title><rect x="'+f(n.x)+'" y="'+f(n.y)+'" width="'+f(n.w)+'" height="'+f(n.h)+'" rx="2" fill="'+n.color+'" fill-opacity=".17" stroke="'+n.color+'" vector-effect="non-scaling-stroke"/>'+text+'</g>'
+    }).join('')).join('')
+    return '<div class="av-scroll av-plot" tabindex="0" aria-label="'+esc(title+' — scroll horizontally if needed')+'"><svg class="av-sankey" data-av-columns="'+l.stages.length+'" viewBox="0 0 '+l.width+' '+l.height+'" role="img" aria-labelledby="'+p+'-title '+p+'-desc"><title id="'+p+'-title">'+esc(title)+'</title><desc id="'+p+'-desc">'+esc(desc)+'</desc>'+stageHeads+ribbons+nodes+'</svg></div>'
+  }
+  function renderPathTable(model,id,options={}) {
+    const intervention=model.kind==='intervention'
+    const rows=model.paths.map((path,i)=>{
+      const cells=intervention?path.original.map((s,j)=>'<td role="cell" data-label="'+esc(model.stages[j].label)+'">'+esc(label(model.stages[j].registry||INTENTS,s))+'</td>').join(''):'<td role="cell" data-label="Recorded sequence">'+path.original.map(s=>esc(label(INTENTS,s))).join(' → ')+'</td>'
+      return '<tr role="row"><td role="cell"><button type="button" data-av-path="'+i+'" aria-pressed="false" aria-controls="'+id+'">Highlight <span class="av-sr-only">path '+(i+1)+'</span></button></td>'+cells+'<td role="cell" data-label="Capture">'+esc(label(CAPTURES,path.capture))+'</td><td role="cell" class="av-count" data-label="Count">'+number(path.count)+'</td><td role="cell" class="av-count" data-label="Share">'+pct(path.count,model.total)+'</td></tr>'
+    }).join('')
+    const heads=intervention?model.stages.map(s=>'<th role="columnheader" scope="col">'+esc(s.label)+'</th>').join(''):'<th role="columnheader" scope="col">Recorded sequence</th>'
+    return '<details class="av-paths"'+(options.tableOpen?' open':'')+'><summary>Full paths and counts ('+number(model.paths.length)+')</summary><div class="av-table-controls"><button type="button" data-av-reset>Show all paths</button><span class="av-status" aria-live="polite">All '+number(model.total)+' '+(intervention?'windows':'sessions')+'</span></div><div class="av-scroll"><table role="table"><caption class="av-sr-only">Aggregate paths only; no individual transcript or session identifiers</caption><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Chart</th>'+heads+'<th role="columnheader" scope="col">Capture</th><th role="columnheader" scope="col">Count</th><th role="columnheader" scope="col">Share</th></tr></thead><tbody role="rowgroup">'+rows+'</tbody></table></div></details>'
+  }
+  function flowPanel(model,title,description,p,level,options={}) {
+    const empty=model.kind==='intervention'?'No intervention windows in this snapshot.':'No conversation sequences in this snapshot.'
+    if(!model.total)return '<section class="av-panel"><h'+level+'>'+title+'</h'+level+'><p>'+empty+'</p></section>'
+    return '<section class="av-panel" aria-labelledby="'+p+'-heading"><h'+level+' id="'+p+'-heading">'+title+'</h'+level+'><div class="av-panel-deck">'+description+'</div><div class="av-flow" id="'+p+'" data-av-flow>'+renderSankey(model,{idPrefix:p+'-svg',title})+'<p class="av-note">Ribbon width represents count. Scroll the chart horizontally on smaller screens. Use the path table for exact values and keyboard-accessible highlighting. Smaller groups may be pooled as Other/suppressed.</p>'+renderPathTable(model,p,options)+'</div></section>'
+  }
+  function renderFlow(f,options={}) {
+    const p=prefix(options.idPrefix,'av-flow')
+    const level=options.headingLevel??2
+    if(![2,3,4,5,6].includes(level))throw new TypeError('invalid heading level')
+    if(!validateFlow(f).ok)return '<section class="av-panel av-unavailable"><h'+level+'>Conversation flow</h'+level+'><p>Aggregate flow is currently unavailable. No inferred paths are shown.</p></section>'
+    const I=interventionModel(f),T=trajectoryModel(f)
+    const resolution=f.intent_resolution?'<p class="av-note">Intent resolution: '+number(f.intent_resolution.classified)+' classified, '+number(f.intent_resolution.explicit_other)+' explicitly other, '+number(f.intent_resolution.abstained)+' abstained or uncertain, of '+number(f.inputs)+' recorded inputs.</p>':''
+    const intro='<p class="av-note"><strong>'+number(I.observable)+' of '+number(I.total)+' intervention windows ('+pct(I.observable,I.total)+')</strong> have tool visibility. History- and message-only records cannot establish tool activity. A verification-like call is evidence of an invocation, not success; these paths describe observed behavior, not causal contribution.</p>'+resolution
+    const traj='One path per recorded session across its first '+number(f.trajectories.max_inputs)+' human inputs, plus a terminal state. End of capture and suppressed states carry forward solely to preserve counts across columns. Continued prefixes are not complete trajectories or outcomes.'
+    return '<div class="av-atlas">'+flowPanel(I,'Intervention → recorded action → next input',intro,p+'-interventions',level,options)+flowPanel(T,'How conversations unfold','<p class="av-note">'+traj+'</p>',p+'-trajectories',level,options)+'</div>'
+  }
+  function bind(root) {
+    if(!root||typeof root.querySelectorAll!=='function')throw new TypeError('expected a DOM root')
+    root.querySelectorAll('[data-av-flow]').forEach(panel=>{
+      if(panel.dataset.avBound==='1')return
+      panel.dataset.avBound='1'
+      panel.addEventListener('click',event=>{
+        const button=event.target.closest('button[data-av-path],button[data-av-reset]')
+        if(!button||!panel.contains(button))return
+        const index=button.hasAttribute('data-av-reset')?null:button.dataset.avPath
+        const active=index!==null&&button.getAttribute('aria-pressed')!=='true'?index:null
+        panel.classList.toggle('av-has-focus',active!==null)
+        panel.querySelectorAll('[data-av-ribbon]').forEach(el=>el.classList.toggle('av-active',el.dataset.avRibbon===active))
+        panel.querySelectorAll('button[data-av-path]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.avPath===active)))
+        const status=panel.querySelector('.av-status')
+        if(status)status.textContent=active===null?'All paths shown':'Highlighted path '+(Number(active)+1)+': '+(button.closest('tr')?.innerText||'')
+      })
+    })
+  }
+  if(typeof document!=='undefined'){
+    const ready=()=>bind(document)
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready()
+  }
+  return Object.freeze({version:VERSION,validateFlow,verifyFlowDigest,renderTopicMap,renderStrip,interventionModel,trajectoryModel,layoutSankey,renderSankey,renderFlow,bind})
+})()
+if(typeof module==='object'&&module.exports)module.exports=ATIFVisuals
