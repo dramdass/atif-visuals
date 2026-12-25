@@ -144,6 +144,13 @@ test('project aggregate is strictly bound to semantic data and privacy floors',a
  const p={schema:'atif-analytics/projects-v1',classifier:sem.classifier,generated_at:sem.generated_at,inputs:sem.inputs,sessions:sem.sessions,coverage:sem.coverage,privacy:{min_sessions:5},semantic_digest:hash(Object.fromEntries(Object.entries(sem).filter(([k])=>k!=='generated_at'))),projects:[{id:'example-public-project',inputs:25,sessions:5,direct_inputs:10,workspace_inputs:15,interventions:15,observable:10,verification_like:5}],unattributed_inputs:sem.inputs-25}
  p.snapshot_digest=hash(Object.fromEntries(Object.entries(p).filter(([k])=>k!=='generated_at')))
  assert.equal(V.validateProjects(p).ok,true)
+ assert.equal(V.projectDetailsSupported(p),false)
+ const v2={...p,schema:'atif-analytics/projects-v2',privacy:{min_sessions:5,partition_support:'distinct-sessions-v1'}}
+ v2.snapshot_digest=hash(Object.fromEntries(Object.entries(v2).filter(([k])=>!['generated_at','snapshot_digest'].includes(k))))
+ assert.equal(V.projectDetailsSupported(v2),true)
+ assert.equal(await V.verifyProjectDigest(v2,sem),true)
+ assert.equal(V.validateProjects({...v2,privacy:{min_sessions:5}}).ok,false)
+ assert.equal(V.projectDetailsSupported({...v2,privacy:{min_sessions:5,partition_support:'input-count'}}),false)
  assert.equal(await V.verifyProjectDigest(p,sem),true)
  const q=structuredClone(p);q.projects[0].sessions=4
  assert.equal(V.validateProjects(q).ok,false)

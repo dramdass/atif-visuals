@@ -64,8 +64,16 @@ MIT licensed.
 ## Project attribution validation
 
 `validateProjects(snapshot)` checks the optional closed
-`atif-analytics/projects-v1` companion, its counts and minimum-session
+`atif-analytics/projects-v1` (legacy) or `atif-analytics/projects-v2` companion, its counts and minimum-session
 privacy floor. `verifyProjectDigest(snapshot, semantic)` also verifies
 the two canonical digests and matching population and generation.
 A host maps approved project IDs to its public case studies. The project
 aggregate describes associations, not causal impact or individual sessions.
+
+
+For named-project breakdown rendering, call `projectDetailsSupported(snapshot)`
+after successful digest verification. It accepts only the v2 collector policy
+marker `privacy.partition_support === "distinct-sessions-v1"`; v1 can still
+supply top-level project totals but does not establish distinct-session support
+for nested attribution/action partitions. The marker is a policy declaration
+bound by the digest, not an independent privacy proof.

@@ -146,13 +146,16 @@ const ATIFVisuals = (() => {
   function validateProjects(p) {
     const errors=[]
     const require=(condition,message)=>{if(!condition)errors.push(message);return condition}
-    if(!require(exactKeys(p,['schema','classifier','generated_at','inputs','sessions','coverage','privacy','semantic_digest','snapshot_digest','projects','unattributed_inputs'])&&p.schema==='atif-analytics/projects-v1','unsupported project schema'))return {ok:false,errors}
+    if(!require(exactKeys(p,['schema','classifier','generated_at','inputs','sessions','coverage','privacy','semantic_digest','snapshot_digest','projects','unattributed_inputs'])&&['atif-analytics/projects-v1','atif-analytics/projects-v2'].includes(p.schema),'unsupported project schema'))return {ok:false,errors}
     require(typeof p.classifier==='string'&&/^[a-z0-9._-]{1,100}$/.test(p.classifier),'invalid classifier')
     require(typeof p.generated_at==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(p.generated_at),'invalid date')
     require(count(p.inputs)&&count(p.sessions)&&p.sessions<=p.inputs&&count(p.unattributed_inputs),'invalid population')
     require(exactKeys(p.coverage,COVERAGE_KEYS)&&COVERAGE_KEYS.every(k=>count(p.coverage[k]))&&p.coverage.discovered===sum(COVERAGE_KEYS.slice(1).map(k=>p.coverage[k]))&&!p.coverage.failed&&!p.coverage.pending,'incomplete coverage')
     const k=p.privacy?.min_sessions
-    if(!require(exactKeys(p.privacy,['min_sessions'])&&count(k)&&k>=5&&Array.isArray(p.projects),'invalid privacy threshold'))return {ok:false,errors}
+    const support=p.schema==='atif-analytics/projects-v2'
+      ? exactKeys(p.privacy,['min_sessions','partition_support'])&&p.privacy.partition_support==='distinct-sessions-v1'
+      : exactKeys(p.privacy,['min_sessions'])
+    if(!require(support&&count(k)&&k>=5&&Array.isArray(p.projects),'invalid privacy threshold'))return {ok:false,errors}
     const ids=new Set()
     for(const row of p.projects){
       if(!require(exactKeys(row,['id','inputs','sessions','direct_inputs','workspace_inputs','interventions','observable','verification_like'])&&typeof row.id==='string'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(row.id)&&!ids.has(row.id),'invalid project row'))continue
@@ -165,6 +168,7 @@ const ATIFVisuals = (() => {
     require([p.snapshot_digest,p.semantic_digest].every(d=>typeof d==='string'&&/^[a-f0-9]{64}$/.test(d)),'invalid digest')
     return {ok:errors.length===0,errors}
   }
+  function projectDetailsSupported(p) {return validateProjects(p).ok&&p.schema==='atif-analytics/projects-v2'}
   async function verifyProjectDigest(p,semantic) {
     if(!validateProjects(p).ok||!dict(semantic)||semantic.schema!=='atif-analytics/semantic-v2'||!globalThis.crypto?.subtle)return false
     if(!['classifier','generated_at','inputs','sessions'].every(k=>p[k]===semantic[k])||!COVERAGE_KEYS.every(k=>p.coverage[k]===semantic.coverage?.[k]))return false
@@ -347,6 +351,6 @@ const ATIFVisuals = (() => {
     const ready=()=>bind(document)
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready()
   }
-  return Object.freeze({version:VERSION,validateFlow,verifyFlowDigest,verifySemanticDigest,validateProjects,verifyProjectDigest,renderTopicMap,renderStrip,interventionModel,trajectoryModel,layoutSankey,renderSankey,renderFlow,bind})
+  return Object.freeze({version:VERSION,validateFlow,verifyFlowDigest,verifySemanticDigest,validateProjects,projectDetailsSupported,verifyProjectDigest,renderTopicMap,renderStrip,interventionModel,trajectoryModel,layoutSankey,renderSankey,renderFlow,bind})
 })()
 if(typeof module==='object'&&module.exports)module.exports=ATIFVisuals
