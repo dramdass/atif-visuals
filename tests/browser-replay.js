@@ -9,13 +9,16 @@ async function main(){
  const bin=process.env.CHROME_BIN||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'google-chrome')
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'atif-replay-browser-'))
  const args=['--headless=new','--disable-background-networking','--disable-gpu','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank']
- if(process.env.CI)args.push('--no-sandbox')
- const browser=spawn(bin,args,{stdio:'ignore'})
+ if(process.env.CI)args.push('--no-sandbox','--disable-dev-shm-usage')
+ const browser=spawn(bin,args,{stdio:['ignore','ignore','pipe']})
+ let diagnostic='',launchError
+ browser.stderr.on('data',chunk=>{diagnostic=(diagnostic+chunk).slice(-4000)})
+ browser.on('error',err=>{launchError=err})
  let ws
  try{
   let port
-  for(let i=0;i<150;i++){try{port=(await fs.readFile(path.join(dir,'DevToolsActivePort'),'utf8')).split('\n')[0];break}catch{}await new Promise(r=>setTimeout(r,50))}
-  assert.ok(port,'Chrome did not start')
+  for(let i=0;i<400;i++){if(launchError||browser.exitCode!==null)break;try{port=(await fs.readFile(path.join(dir,'DevToolsActivePort'),'utf8')).split('\n')[0];if(port)break}catch{}await new Promise(r=>setTimeout(r,50))}
+  assert.ok(port,'Chrome did not start: '+(launchError||diagnostic||browser.exitCode))
   const targets=await(await fetch('http://127.0.0.1:'+port+'/json')).json()
   ws=new WebSocket(targets[0].webSocketDebuggerUrl)
   await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true})})
