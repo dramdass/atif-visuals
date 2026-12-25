@@ -28,6 +28,58 @@ async function render() {
 
 A classic browser script exposes `ATIFVisuals` to subsequent classic scripts and auto-binds existing path tables. For dynamically inserted markup call `ATIFVisuals.bind(container)`. Use a distinct safe `idPrefix` (letters, digits, underscores and hyphens; leading letter) for each visualization instance on one page. A static worker/server may concatenate the classic script before its view-rendering code.
 
+## Synthetic trajectory replay
+
+```sh
+npm run replay
+# Open examples/replay/demo.html in your browser.
+npm run test:browser
+```
+
+This runs a separate educational component which consumes only the checked-in
+**synthetic manifest**, not a live user trace. Step through the human request,
+agent candidate, recorded tool invocation and observation; inspect the shared
+ATIF-evals response-window labels; reveal the independent verifier. The candidate
+passes the visible case but fails the separate whitespace case. Switch to
+human-input-only history to see why no tool or outcome evidence can be inferred.
+No model, API call or hosted service is involved.
+
+[Source fixture](examples/replay/source-chat.jsonl) · [normalized full capture](examples/replay/full.json) ·
+[history projection](examples/replay/history.json) · [render manifest](examples/replay/fixture.json) ·
+[deterministic fixture generator](examples/replay/build-fixture.py)
+
+Verify fixture provenance offline in an environment with ATIF-evals v0.1.4:
+
+```sh
+python examples/replay/build-fixture.py --check
+```
+
+The generator uses the shared converter and window classifier, validates both
+ATIF snapshots with Harbor's pinned model, and executes the visible and
+independent cases on the same candidate. The independent check is stored outside
+the ATIF capture, not fabricated as an agent tool output.
+
+### Embed the replay
+
+```js
+const {renderReplay}=require('./atif-replay.js')
+const fixture=require('./examples/replay/fixture.json')
+const html=renderReplay(fixture,{idPrefix:'replay-example'})
+```
+
+Serve the returned HTML with `atif-replay.css` and a deferred classic script
+`atif-replay.js`. The browser global `ATIFReplay.bindReplay(container)` can
+bind dynamically inserted instances; initial instances auto-bind. The
+`validateReplay(fixture)` guard checks the closed manifest, action labels,
+step references and verdict values. Controls are native buttons; all recorded
+events and independent evidence remain readable with scripts disabled. A
+host must use only explicitly public synthetic/manually authored examples;
+the manifest's synthetic marker is a declaration, not a privacy guarantee.
+
+The browser test uses an existing Chrome binary via CDP (set `CHROME_BIN` if
+needed); it checks keyboard step activation, mode switching, reset, delayed
+verifier reveal and no page overflow at 320, 768 and 1440 px.
+
 ## API
 
 | Function | Input and output |

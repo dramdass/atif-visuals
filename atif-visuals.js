@@ -1,7 +1,7 @@
-/* ATIF Visuals 0.1.3 — MIT. Render closed-label aggregate snapshots only. */
+/* ATIF Visuals 0.1.4 — MIT. Render closed-label aggregate snapshots only. */
 const ATIFVisuals = (() => {
   'use strict'
-  const VERSION='0.1.3'
+  const VERSION='0.1.4'
   const COUNT_LIMIT=Number.MAX_SAFE_INTEGER
   const MAP_LIMIT=10000000
   const INTENTS={

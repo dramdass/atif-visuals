@@ -1,0 +1,95 @@
+{
+  "schema": "atif-visuals/synthetic-replay-v1",
+  "synthetic": true,
+  "task": "Lowercase a string and remove surrounding spaces.",
+  "candidate": "return value.lower()",
+  "full": {
+    "capture": "full",
+    "events": [
+      {
+        "kind": "human",
+        "step": 1,
+        "text": "Write normalize_slug(value). It must lowercase the input and remove leading and trailing whitespace. Verify it."
+      },
+      {
+        "kind": "agent",
+        "step": 2,
+        "text": "Candidate: return value.lower()."
+      },
+      {
+        "kind": "tool-call",
+        "step": 2,
+        "text": "pytest({\"case\": \"visible\"})"
+      },
+      {
+        "kind": "tool-result",
+        "step": 2,
+        "text": "Visible fixture: normalize_slug('HELLO') == 'hello' passed."
+      },
+      {
+        "kind": "agent",
+        "step": 3,
+        "text": "The candidate is done. The visible check passed."
+      },
+      {
+        "kind": "human",
+        "step": 4,
+        "text": "Actually test leading and trailing spaces too."
+      },
+      {
+        "kind": "agent",
+        "step": 5,
+        "text": "I will test that requirement next."
+      }
+    ],
+    "windows": [
+      {
+        "step": 1,
+        "action": "verification_like"
+      },
+      {
+        "step": 4,
+        "action": "response_only"
+      }
+    ]
+  },
+  "history": {
+    "capture": "history_only",
+    "events": [
+      {
+        "kind": "human",
+        "step": 1,
+        "text": "Write normalize_slug(value). It must lowercase the input and remove leading and trailing whitespace. Verify it."
+      },
+      {
+        "kind": "human",
+        "step": 2,
+        "text": "Actually test leading and trailing spaces too."
+      }
+    ],
+    "windows": [
+      {
+        "step": 1,
+        "action": "not_observable"
+      },
+      {
+        "step": 2,
+        "action": "not_observable"
+      }
+    ]
+  },
+  "visible": {
+    "case": "Visible fixture",
+    "input": "HELLO",
+    "expected": "hello",
+    "actual": "hello",
+    "passed": true
+  },
+  "independent": {
+    "case": "Independent whitespace case",
+    "input": " HELLO ",
+    "expected": "hello",
+    "actual": " hello ",
+    "passed": false
+  }
+}

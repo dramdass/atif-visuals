@@ -12,3 +12,11 @@ jobs:
           node-version: '22'
       - run: npm test
       - run: npm run demo
+      - run: npm run replay
+      - run: git diff --exit-code -- examples/replay/demo.html
+      - run: npm run test:browser
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install "atif-evals @ git+https://github.com/dramdass/atif-evals.git@v0.1.4"
+      - run: python examples/replay/build-fixture.py --check

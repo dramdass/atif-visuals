@@ -1,0 +1,24 @@
+{
+  "schema_version": "ATIF-v1.8",
+  "trajectory_id": "synthetic-slug-history",
+  "agent": {
+    "name": "synthetic-history-projection",
+    "version": "1"
+  },
+  "steps": [
+    {
+      "step_id": 1,
+      "source": "user",
+      "message": "Write normalize_slug(value). It must lowercase the input and remove leading and trailing whitespace. Verify it."
+    },
+    {
+      "step_id": 2,
+      "source": "user",
+      "message": "Actually test leading and trailing spaces too."
+    }
+  ],
+  "extra": {
+    "capture_kind": "human-input-history",
+    "partial_capture": true
+  }
+}
