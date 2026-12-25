@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+- Reject synthetic replays that compare a full capture with a mismatched history projection. Ordered human text must agree; step IDs may be renumbered.
+
 ## 0.1.4
 
 - Add dependency-free synthetic trajectory replay with full/history comparison and independent verifier reveal.

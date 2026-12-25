@@ -18,7 +18,20 @@ test('reject unsafe or unsupported shape and escape synthetic text',()=>{
  for(const mutate of [f=>f.synthetic=false,f=>f.history.windows[0].action='tool_activity',f=>f.independent.passed=true,f=>f.full.events[0].kind='unknown',f=>f.full.windows[0].step=999,f=>f.raw='unexpected']){
   const f=structuredClone(fixture);mutate(f);assert.equal(validateReplay(f),false);assert.throws(()=>renderReplay(f))
  }
- const x=structuredClone(fixture);x.full.events[0].text='<img src=x onerror=alert(1)>'
+ const x=structuredClone(fixture);x.history.events[0].text=x.full.events[0].text='<img src=x onerror=alert(1)>'
  assert.match(renderReplay(x),/&lt;img /);assert.doesNotMatch(renderReplay(x),/<img /)
  assert.throws(()=>renderReplay(fixture,{idPrefix:'x" onclick="bad'}))
+})
+
+test('history must be the same ordered human input projection, regardless of renumbering',()=>{
+ for(const mutate of [
+  f=>f.history.events[0].text='unrelated prompt',
+  f=>f.history.events[1].text=f.history.events[0].text,
+  f=>{f.history.events.pop();f.history.windows.pop()},
+  f=>{const [a,b]=f.history.events;[a.text,b.text]=[b.text,a.text]}
+ ]){
+  const f=structuredClone(fixture);mutate(f)
+  assert.equal(validateReplay(f),false)
+  assert.throws(()=>renderReplay(f))
+ }
 })

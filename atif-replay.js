@@ -29,7 +29,11 @@
     return keys(r,['case','input','expected','actual','passed'])&&['case','input','expected','actual'].every(k=>str(r[k]))&&typeof r.passed==='boolean'&&r.passed===(r.expected===r.actual)
   }
   function validateReplay(f){
-    return !!(keys(f,['schema','synthetic','task','candidate','full','history','visible','independent'])&&f.schema==='atif-visuals/synthetic-replay-v1'&&f.synthetic===true&&str(f.task)&&str(f.candidate)&&validRun(f.full,'full')&&validRun(f.history,'history_only')&&validResult(f.visible)&&validResult(f.independent))
+    const valid=!!(keys(f,['schema','synthetic','task','candidate','full','history','visible','independent'])&&f.schema==='atif-visuals/synthetic-replay-v1'&&f.synthetic===true&&str(f.task)&&str(f.candidate)&&validRun(f.full,'full')&&validRun(f.history,'history_only')&&validResult(f.visible)&&validResult(f.independent))
+    if(!valid)return false
+    // A history projection renumbers steps but preserves every human input in order.
+    const human=f.full.events.filter(e=>e.kind==='human')
+    return human.length===f.history.events.length&&human.every((e,i)=>e.text===f.history.events[i].text)
   }
   function result(r){
     return '<article class="ar-result"><h4>'+enc(r.case)+'</h4><p class="ar-verdict">'+(r.passed?'Pass':'Fail')+'</p><dl><dt>Input</dt><dd><code>'+enc(JSON.stringify(r.input))+'</code></dd><dt>Expected</dt><dd><code>'+enc(JSON.stringify(r.expected))+'</code></dd><dt>Actual</dt><dd><code>'+enc(JSON.stringify(r.actual))+'</code></dd></dl></article>'
