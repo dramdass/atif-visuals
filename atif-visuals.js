@@ -1,7 +1,7 @@
-/* ATIF Visuals 0.1.8 — MIT. Render closed-label aggregate snapshots only. */
+/* ATIF Visuals 0.1.9 — MIT. Render closed-label aggregate snapshots only. */
 const ATIFVisuals = (() => {
   'use strict'
-  const VERSION='0.1.8'
+  const VERSION='0.1.9'
   const COUNT_LIMIT=Number.MAX_SAFE_INTEGER
   const MAP_LIMIT=10000000
   const INTENTS={
@@ -38,11 +38,14 @@ const ATIFVisuals = (() => {
   const TERMINAL_IDS=['end_of_capture','continues_beyond_prefix']
   const COVERAGE_KEYS=['discovered','processed','failed','skipped','pending']
   const SEMANTIC_KEYS=['schema','classifier','generated_at','inputs','sessions','topics','resolution','intents','followthrough','formal','by_intent','sources','coverage']
+  const SEMANTIC_V3_KEYS=[...SEMANTIC_KEYS,'privacy']
   const SEMANTIC_TOPICS=['inference','agents','world','cloud','writing','product','career','personal','mixed','coordination','unknown']
   const RESOLUTION_KEYS=['direct','context','adjudicated','mixed','unresolved']
   const SEMANTIC_INTENTS=['hypothesis','experimental_design','correction','architecture','implementation','question','approval','other']
   const SEMANTIC_INTERVENTIONS=['hypothesis','experimental_design','correction','architecture','implementation']
   const FOLLOW_KEYS=['tool_activity','response_only','no_response','history_only','message_only','verification_activity']
+  const ADDITIVE_FOLLOW_KEYS=['tool_activity','response_only','no_response','history_only','message_only']
+  const SEMANTIC_V3_HARNESSES=['Claude','Claude History','Codex','Pi','Gemini','Antigravity','OTel','ATIF','Harbor','OpenAI','Inspect','Other']
   const FORMAL_KEYS=['inputs','sessions','history_only','model_check_activity']
   const own=(o,k)=>o!==null&&typeof o==='object'&&Object.hasOwn(o,k)
   const dict=o=>o!==null&&typeof o==='object'&&!Array.isArray(o)
@@ -178,7 +181,9 @@ const ATIFVisuals = (() => {
     return {ok:errors.length===0,errors}
   }
   function validateSemantic(s) {
-    if(!exactKeys(s,SEMANTIC_KEYS)||s.schema!=='atif-analytics/semantic-v2')return false
+    if(!dict(s)||(s.schema!=='atif-analytics/semantic-v2'&&s.schema!=='atif-analytics/semantic-v3'))return false
+    const isV3=s.schema==='atif-analytics/semantic-v3'
+    if(!exactKeys(s,isV3?SEMANTIC_V3_KEYS:SEMANTIC_KEYS))return false
     if(typeof s.classifier!=='string'||!/^[a-z0-9._-]{1,100}$/.test(s.classifier))return false
     if(typeof s.generated_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(s.generated_at))return false
     if(!count(s.inputs)||!count(s.sessions)||s.sessions>s.inputs)return false
@@ -186,21 +191,94 @@ const ATIFVisuals = (() => {
     if(!keyedCounts(s.resolution,RESOLUTION_KEYS)||sum(RESOLUTION_KEYS.map(k=>s.resolution[k]))!==s.inputs)return false
     if(s.topics.unknown!==s.resolution.unresolved)return false
     if(!keyedCounts(s.intents,SEMANTIC_INTENTS)||sum(SEMANTIC_INTENTS.map(k=>s.intents[k]))!==s.inputs)return false
-    if(!keyedCounts(s.formal,FORMAL_KEYS)||s.formal.inputs>s.inputs||s.formal.sessions>Math.min(s.formal.inputs,s.sessions)||s.formal.history_only+s.formal.model_check_activity>s.formal.inputs)return false
     if(!keyedCounts(s.followthrough,FOLLOW_KEYS))return false
     if(!exactKeys(s.by_intent,SEMANTIC_INTERVENTIONS))return false
-    for(const k of SEMANTIC_INTERVENTIONS){
-      const row=s.by_intent[k]
-      if(!keyedCounts(row,FOLLOW_KEYS)||sum(FOLLOW_KEYS.slice(0,-1).map(q=>row[q]))!==s.intents[k]||row.verification_activity>row.tool_activity)return false
+    if(!isV3){
+      if(!keyedCounts(s.formal,FORMAL_KEYS)||s.formal.inputs>s.inputs||s.formal.sessions>Math.min(s.formal.inputs,s.sessions)||s.formal.history_only+s.formal.model_check_activity>s.formal.inputs)return false
+      for(const k of SEMANTIC_INTERVENTIONS){
+        const row=s.by_intent[k]
+        if(!keyedCounts(row,FOLLOW_KEYS)||sum(ADDITIVE_FOLLOW_KEYS.map(q=>row[q]))!==s.intents[k]||row.verification_activity>row.tool_activity)return false
+      }
+      if(!FOLLOW_KEYS.every(q=>sum(SEMANTIC_INTERVENTIONS.map(k=>s.by_intent[k][q]))===s.followthrough[q]))return false
+      if(!Array.isArray(s.sources)||s.sources.length>100)return false
+      const harnesses=new Set()
+      for(const r of s.sources){
+        if(!exactKeys(r,['harness','inputs','sessions'])||typeof r.harness!=='string'||!r.harness.length||r.harness.length>100||harnesses.has(r.harness)||!count(r.inputs)||!count(r.sessions)||r.sessions>r.inputs)return false
+        harnesses.add(r.harness)
+      }
+      if(sum(s.sources.map(r=>r.inputs))!==s.inputs||sum(s.sources.map(r=>r.sessions))!==s.sessions)return false
+    } else {
+      if(!exactKeys(s.privacy,['min_count','min_sessions','cross_artifact']))return false
+      const minC=s.privacy.min_count,minS=s.privacy.min_sessions
+      if(!count(minC)||minC<5||!count(minS)||minS<5||s.privacy.cross_artifact!=='joint-v1')return false
+      if(s.followthrough.verification_activity>s.followthrough.tool_activity)return false
+      if(sum(ADDITIVE_FOLLOW_KEYS.map(q=>s.followthrough[q]))!==sum(SEMANTIC_INTERVENTIONS.map(k=>s.intents[k])))return false
+      const validCell=v=>v===null||(count(v)&&(v===0||v>=minC))
+      if(!exactKeys(s.formal,FORMAL_KEYS))return false
+      const fm=s.formal
+      if(!count(fm.inputs)||!count(fm.sessions)||fm.inputs>s.inputs||fm.sessions>Math.min(fm.inputs,s.sessions))return false
+      if(!validCell(fm.history_only)||!validCell(fm.model_check_activity))return false
+      if(fm.inputs===0){if(fm.history_only!==0||fm.model_check_activity!==0)return false}
+      else if((fm.inputs>0&&fm.inputs<minC)||(fm.sessions>0&&fm.sessions<minS)){
+        if(fm.history_only!==null||fm.model_check_activity!==null)return false
+      }
+      const fDisclosed=(fm.history_only??0)+(fm.model_check_activity??0)
+      if(fDisclosed>fm.inputs)return false
+      const fRes=fm.inputs-fDisclosed
+      if(fDisclosed>0&&fRes!==0&&fRes<minC)return false
+      for(const k of SEMANTIC_INTERVENTIONS){
+        const row=s.by_intent[k]
+        if(!exactKeys(row,FOLLOW_KEYS)||!FOLLOW_KEYS.every(q=>validCell(row[q])))return false
+        if(s.intents[k]===0&&!FOLLOW_KEYS.every(q=>row[q]===0))return false
+        if(row.tool_activity===null){if(row.verification_activity!==null)return false}
+        else if(row.tool_activity===0){if(row.verification_activity!==0)return false}
+        else if(row.verification_activity!==null){
+          if(row.verification_activity>row.tool_activity)return false
+          const ot=row.tool_activity-row.verification_activity
+          if(ot!==0&&ot<minC)return false
+        }
+        const nullAdd=ADDITIVE_FOLLOW_KEYS.filter(q=>row[q]===null).length
+        const disclosed=sum(ADDITIVE_FOLLOW_KEYS.map(q=>row[q]??0))
+        const rowRes=s.intents[k]-disclosed
+        if(rowRes<0)return false
+        if(nullAdd===0){if(rowRes!==0)return false}
+        else {
+          if(!(rowRes===0||rowRes>=minC||(disclosed===0&&s.intents[k]<minC)))return false
+          if(disclosed>0&&rowRes>0&&nullAdd<2)return false
+        }
+      }
+      for(const q of FOLLOW_KEYS){
+        const nullCol=SEMANTIC_INTERVENTIONS.filter(k=>s.by_intent[k][q]===null).length
+        const disclosed=sum(SEMANTIC_INTERVENTIONS.map(k=>s.by_intent[k][q]??0))
+        const colRes=s.followthrough[q]-disclosed
+        if(colRes<0)return false
+        if(s.followthrough[q]===0&&q!=='verification_activity'&&nullCol!==0)return false
+        if(nullCol===0){if(colRes!==0)return false}
+        else {
+          if(!(colRes===0||colRes>=minC||(disclosed===0&&s.followthrough[q]<minC)))return false
+          if(disclosed>0&&colRes>0&&nullCol<2)return false
+        }
+      }
+      const totalOt=s.followthrough.tool_activity-s.followthrough.verification_activity
+      const nullOt=SEMANTIC_INTERVENTIONS.filter(k=>s.by_intent[k].tool_activity===null||s.by_intent[k].verification_activity===null).length
+      const disclosedOt=sum(SEMANTIC_INTERVENTIONS.map(k=>s.by_intent[k].tool_activity!==null&&s.by_intent[k].verification_activity!==null?s.by_intent[k].tool_activity-s.by_intent[k].verification_activity:0))
+      const otRes=totalOt-disclosedOt
+      if(otRes<0)return false
+      if(nullOt===0){if(otRes!==0)return false}
+      else {
+        if(!(otRes===0||otRes>=minC||(disclosedOt===0&&totalOt<minC)))return false
+        if(disclosedOt>0&&otRes>0&&nullOt<2)return false
+      }
+      if(!Array.isArray(s.sources)||s.sources.length>100)return false
+      const harnesses=new Set()
+      for(const r of s.sources){
+        if(!exactKeys(r,['harness','inputs','sessions'])||!SEMANTIC_V3_HARNESSES.includes(r.harness)||harnesses.has(r.harness)||!positive(r.inputs)||!positive(r.sessions)||r.sessions>r.inputs)return false
+        const wholeOther=s.sources.length===1&&r.harness==='Other'&&r.inputs===s.inputs&&r.sessions===s.sessions
+        if(!((r.inputs>=minC&&r.sessions>=minS)||wholeOther))return false
+        harnesses.add(r.harness)
+      }
+      if(sum(s.sources.map(r=>r.inputs))!==s.inputs||sum(s.sources.map(r=>r.sessions))!==s.sessions)return false
     }
-    if(!FOLLOW_KEYS.every(q=>sum(SEMANTIC_INTERVENTIONS.map(k=>s.by_intent[k][q]))===s.followthrough[q]))return false
-    if(!Array.isArray(s.sources)||s.sources.length>100)return false
-    const harnesses=new Set()
-    for(const r of s.sources){
-      if(!exactKeys(r,['harness','inputs','sessions'])||typeof r.harness!=='string'||!r.harness.length||r.harness.length>100||harnesses.has(r.harness)||!count(r.inputs)||!count(r.sessions)||r.sessions>r.inputs)return false
-      harnesses.add(r.harness)
-    }
-    if(sum(s.sources.map(r=>r.inputs))!==s.inputs||sum(s.sources.map(r=>r.sessions))!==s.sessions)return false
     if(!keyedCounts(s.coverage,COVERAGE_KEYS)||sum(COVERAGE_KEYS.slice(1).map(k=>s.coverage[k]))!==s.coverage.discovered)return false
     return true
   }
@@ -249,6 +327,29 @@ const ATIFVisuals = (() => {
     const intentKeys=INTERVENTION_IDS.filter(k=>k!=='suppressed')
     const obsKeys=['tool_activity','response_only','no_response']
     if(sum(intentKeys.map(k=>semantic.intents[k]))!==f.intervention.total||sum(obsKeys.map(k=>semantic.followthrough[k]))!==f.intervention.observable||semantic.intents.other!==f.intent_resolution.explicit_other+f.intent_resolution.abstained)return false
+    if(semantic.schema==='atif-analytics/semantic-v3'){
+      const flowStrata=new Map()
+      for(const p of f.intervention.paths){
+        if(p.capture!=='suppressed'){
+          const key=p.intent+'/'+p.capture+'/'+p.action
+          flowStrata.set(key,(flowStrata.get(key)||0)+p.count)
+        }
+      }
+      for(const [key,cnt] of flowStrata){
+        const [intent,cap,act]=key.split('/')
+        const row=semantic.by_intent[intent]
+        let expected
+        if(act==='verification_like'||act==='tool_activity'){
+          if(row.tool_activity===null||row.verification_activity===null)return false
+          expected=act==='verification_like'?row.verification_activity:row.tool_activity-row.verification_activity
+        } else {
+          const col=act==='not_observable'?cap:act
+          if(row[col]===null)return false
+          expected=row[col]
+        }
+        if(cnt!==expected)return false
+      }
+    }
     const payload=Object.fromEntries(Object.entries(semantic).filter(([k])=>k!=='generated_at'))
     try{return await sha256Canonical(payload)===f.semantic_digest}catch{return false}
   }
@@ -409,6 +510,6 @@ const ATIFVisuals = (() => {
     const ready=()=>bind(document)
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready()
   }
-  return Object.freeze({version:VERSION,validateFlow,verifyFlowDigest,verifySemanticDigest,validateProjects,projectDetailsSupported,verifyProjectDigest,stableJSON,renderTopicMap,renderStrip,interventionModel,trajectoryModel,layoutSankey,renderSankey,renderFlow,bind})
+  return Object.freeze({version:VERSION,validateFlow,validateSemantic,verifyFlowDigest,verifySemanticDigest,validateProjects,projectDetailsSupported,verifyProjectDigest,stableJSON,renderTopicMap,renderStrip,interventionModel,trajectoryModel,layoutSankey,renderSankey,renderFlow,bind})
 })()
 if(typeof module==='object'&&module.exports)module.exports=ATIFVisuals

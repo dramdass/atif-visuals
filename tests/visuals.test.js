@@ -395,3 +395,163 @@ test('wave3: verifyProjectDigest and verifySemanticDigest strictly validate nest
   assert.equal(await V.verifySemanticDigest(fl,badSem),false,mutate.toString())
  }
 })
+
+test('wave4: semantic-v3 joint k-anonymity validation, digests, and negative rejections',async()=>{
+ const crypto=require('node:crypto')
+ const pyHash=x=>crypto.createHash('sha256').update(V.stableJSON(x).replace(/[\x7f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))).digest('hex')
+ const makeTriple=sem=>{
+  const fl={
+   schema:'atif-analytics/flow-v1',
+   classifier:sem.classifier,
+   generated_at:sem.generated_at,
+   inputs:sem.inputs,
+   sessions:sem.sessions,
+   coverage:sem.coverage,
+   privacy:{min_count:5},
+   intent_resolution:{classified:sem.inputs-sem.intents.other,explicit_other:5,abstained:sem.intents.other-5},
+   semantic_digest:pyHash(Object.fromEntries(Object.entries(sem).filter(([k])=>k!=='generated_at'))),
+   intervention:{
+    total:125,
+    observable:77,
+    paths:[
+     {intent:'hypothesis',capture:'full',action:'verification_like',next_move:'suppressed',count:10},
+     {intent:'hypothesis',capture:'full',action:'tool_activity',next_move:'suppressed',count:10},
+     {intent:'hypothesis',capture:'history_only',action:'not_observable',next_move:'suppressed',count:10},
+     {intent:'experimental_design',capture:'full',action:'response_only',next_move:'suppressed',count:10},
+     {intent:'experimental_design',capture:'history_only',action:'not_observable',next_move:'suppressed',count:10},
+     {intent:'correction',capture:'full',action:'verification_like',next_move:'suppressed',count:10},
+     {intent:'correction',capture:'full',action:'tool_activity',next_move:'suppressed',count:10},
+     {intent:'correction',capture:'full',action:'response_only',next_move:'suppressed',count:10},
+     {intent:'correction',capture:'history_only',action:'not_observable',next_move:'suppressed',count:10},
+     {intent:'implementation',capture:'full',action:'no_response',next_move:'suppressed',count:10},
+     {intent:'implementation',capture:'history_only',action:'not_observable',next_move:'suppressed',count:10},
+     {intent:'suppressed',capture:'suppressed',action:'suppressed',next_move:'suppressed',count:15},
+    ],
+   },
+   trajectories:{
+    total:sem.sessions,
+    max_inputs:4,
+    paths:[{capture:'suppressed',moves:['suppressed'],count:sem.sessions}],
+   },
+  }
+  fl.snapshot_digest=pyHash(Object.fromEntries(Object.entries(fl).filter(([k])=>!['generated_at','snapshot_digest'].includes(k))))
+  const proj={
+   schema:'atif-analytics/projects-v2',
+   classifier:sem.classifier,
+   generated_at:sem.generated_at,
+   inputs:sem.inputs,
+   sessions:sem.sessions,
+   coverage:sem.coverage,
+   privacy:{min_sessions:5,partition_support:'distinct-sessions-v1'},
+   semantic_digest:fl.semantic_digest,
+   projects:[{id:'example-public-project',inputs:40,sessions:8,direct_inputs:20,workspace_inputs:20,interventions:25,observable:15,verification_like:10}],
+   unattributed_inputs:sem.inputs-40,
+  }
+  proj.snapshot_digest=pyHash(Object.fromEntries(Object.entries(proj).filter(([k])=>!['generated_at','snapshot_digest'].includes(k))))
+  return {fl,proj}
+ }
+
+ // Valid semantic-v3 snapshot with 2D-suppressed by_intent nulls, formal null, and pooled 'Other' source:
+ // Hidden cells: hypothesis.no_response(4) + hypothesis.message_only(1) -> row res = 5;
+ //               experimental_design.no_response(3) + experimental_design.message_only(7) -> row res = 10;
+ //               col no_response res = 4+3 = 7 (>=5, 2 nulls); col message_only res = 1+7 = 8 (>=5, 2 nulls);
+ //               flow suppressed pool = 7 (obs) + 8 (unobs) = 15.
+ const semV3={
+  schema:'atif-analytics/semantic-v3',
+  classifier:'bge-small-en-v1.5-qwen4b-context-v7',
+  generated_at:'2026-12-26T00:00:00Z',
+  privacy:{min_count:5,min_sessions:5,cross_artifact:'joint-v1'},
+  inputs:200,
+  sessions:40,
+  topics:{inference:80,agents:80,world:0,cloud:0,writing:0,product:0,career:0,personal:0,mixed:0,coordination:0,unknown:40},
+  resolution:{direct:160,context:0,adjudicated:0,mixed:0,unresolved:40},
+  intents:{hypothesis:35,experimental_design:30,correction:40,architecture:0,implementation:20,question:25,approval:20,other:30},
+  followthrough:{tool_activity:40,response_only:20,no_response:17,history_only:40,message_only:8,verification_activity:20},
+  formal:{inputs:30,sessions:10,history_only:20,model_check_activity:null},
+  by_intent:{
+   hypothesis:{tool_activity:20,response_only:0,no_response:null,history_only:10,message_only:null,verification_activity:10},
+   experimental_design:{tool_activity:0,response_only:10,no_response:null,history_only:10,message_only:null,verification_activity:0},
+   correction:{tool_activity:20,response_only:10,no_response:0,history_only:10,message_only:0,verification_activity:10},
+   architecture:{tool_activity:0,response_only:0,no_response:0,history_only:0,message_only:0,verification_activity:0},
+   implementation:{tool_activity:0,response_only:0,no_response:10,history_only:10,message_only:0,verification_activity:0},
+  },
+  sources:[
+   {harness:'Claude',inputs:100,sessions:20},
+   {harness:'Claude History',inputs:80,sessions:13},
+   {harness:'Other',inputs:20,sessions:7},
+  ],
+  coverage:{discovered:40,processed:40,failed:0,skipped:0,pending:0},
+ }
+ const {fl,proj}=makeTriple(semV3)
+ assert.equal(V.validateSemantic(semV3),true)
+ assert.equal(await V.verifySemanticDigest(fl,semV3),true)
+ assert.equal(await V.verifyProjectDigest(proj,semV3),true)
+ // Legacy semantic-v2 fixture remains accepted alongside semantic-v3.
+ assert.equal(V.validateSemantic(require('../examples/synthetic-semantic.json')),true)
+
+ // Whole-corpus tiny (<k) semantic-v3 with single 'Other' source and all non-zero by_intent suppressed is valid.
+ const tinyV3={
+  schema:'atif-analytics/semantic-v3',
+  classifier:'bge-small-en-v1.5-qwen4b-context-v7',
+  generated_at:'2026-12-26T00:00:00Z',
+  privacy:{min_count:5,min_sessions:5,cross_artifact:'joint-v1'},
+  inputs:2,
+  sessions:1,
+  topics:{inference:2,agents:0,world:0,cloud:0,writing:0,product:0,career:0,personal:0,mixed:0,coordination:0,unknown:0},
+  resolution:{direct:2,context:0,adjudicated:0,mixed:0,unresolved:0},
+  intents:{hypothesis:0,experimental_design:0,correction:0,architecture:0,implementation:2,question:0,approval:0,other:0},
+  followthrough:{tool_activity:2,response_only:0,no_response:0,history_only:0,message_only:0,verification_activity:2},
+  formal:{inputs:1,sessions:1,history_only:null,model_check_activity:null},
+  by_intent:{
+   hypothesis:{tool_activity:0,response_only:0,no_response:0,history_only:0,message_only:0,verification_activity:0},
+   experimental_design:{tool_activity:0,response_only:0,no_response:0,history_only:0,message_only:0,verification_activity:0},
+   correction:{tool_activity:0,response_only:0,no_response:0,history_only:0,message_only:0,verification_activity:0},
+   architecture:{tool_activity:0,response_only:0,no_response:0,history_only:0,message_only:0,verification_activity:0},
+   implementation:{tool_activity:null,response_only:0,no_response:0,history_only:0,message_only:0,verification_activity:null},
+  },
+  sources:[{harness:'Other',inputs:2,sessions:1}],
+  coverage:{discovered:1,processed:1,failed:0,skipped:0,pending:0},
+ }
+ assert.equal(V.validateSemantic(tinyV3),true)
+
+ // Negative semantic-v3 rejections:
+ const badMutations=[
+  ['missing privacy',s=>{delete s.privacy}],
+  ['min_count < 5',s=>{s.privacy.min_count=4}],
+  ['min_sessions < 5',s=>{s.privacy.min_sessions=4}],
+  ['wrong cross_artifact',s=>{s.privacy.cross_artifact='legacy'}],
+  ['extra privacy key',s=>{s.privacy.extra=1}],
+  ['sub-k by_intent cell',s=>{s.by_intent.hypothesis.no_response=4;s.by_intent.hypothesis.message_only=1}],
+  ['sub-k row residual',s=>{s.intents.hypothesis=34;s.intents.question=26;s.followthrough.no_response=16}],
+  ['sub-k col residual',s=>{s.by_intent.implementation.no_response=14;s.intents.implementation=24;s.intents.question=21}],
+  ['single null cell in row/col with disclosed>0',s=>{s.by_intent.correction.response_only=null}],
+  ['tool_activity null with non-null verification',s=>{s.by_intent.correction.tool_activity=null}],
+  ['sub-k other_tool (tool - ver)',s=>{s.by_intent.correction.verification_activity=17;s.followthrough.verification_activity=27}],
+  ['sub-k formal model_check_activity',s=>{s.formal.model_check_activity=2}],
+  ['sub-k formal complementary residual',s=>{s.formal.history_only=28}],
+  ['non-null formal subcount when formal.inputs < k',s=>{s.formal={inputs:2,sessions:2,history_only:0,model_check_activity:null}}],
+  ['sub-k source row (Pi: 1)',s=>{s.sources[0].inputs=99;s.sources[0].sessions=19;s.sources.push({harness:'Pi',inputs:1,sessions:1})}],
+  ['sub-k Other source alongside kept sources',s=>{s.sources[0].inputs=116;s.sources[0].sessions=24;s.sources[2]={harness:'Other',inputs:4,sessions:3}}],
+  ['unknown source harness in v3',s=>{s.sources[0].harness='CustomHarness'}],
+ ]
+ for(const [label,mutate] of badMutations){
+  const bad=structuredClone(semV3)
+  mutate(bad)
+  assert.equal(V.validateSemantic(bad),false,label)
+  const {fl:badFl,proj:badProj}=makeTriple(bad)
+  assert.equal(await V.verifySemanticDigest(badFl,bad),false,label+' (flow)')
+  assert.equal(await V.verifyProjectDigest(badProj,bad),false,label+' (proj)')
+ }
+
+ // Flow disclosing a stratum that semantic-v3 suppressed to null must be rejected by verifySemanticDigest!
+ // (Give leakFlow unobsRes=0 and obsRes=7>=5 so validateFlow itself passes, proving verifySemanticDigest catches the semantic-v3 coupling!)
+ const leakFlow=structuredClone(fl)
+ leakFlow.intervention.paths=leakFlow.intervention.paths.filter(p=>p.capture!=='suppressed')
+ leakFlow.intervention.paths.push(
+  {intent:'experimental_design',capture:'message_only',action:'not_observable',next_move:'suppressed',count:8},
+  {intent:'suppressed',capture:'suppressed',action:'suppressed',next_move:'suppressed',count:7},
+ )
+ leakFlow.snapshot_digest=pyHash(Object.fromEntries(Object.entries(leakFlow).filter(([k])=>!['generated_at','snapshot_digest'].includes(k))))
+ assert.equal(V.validateFlow(leakFlow).ok,true)
+ assert.equal(await V.verifySemanticDigest(leakFlow,semV3),false)
+})

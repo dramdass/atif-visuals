@@ -86,7 +86,8 @@ verifier reveal and no page overflow at 320, 768 and 1440 px.
 |---|---|
 | `validateFlow(snapshot)` | Returns `{ok, errors}`; checks closed labels, integer counts, denominators, privacy threshold and impossible capture/action combinations. Unsupported schemas fail closed. |
 | `verifyFlowDigest(snapshot)` | Async integrity check: validates then computes SHA-256 over the canonical public payload (excludes generation timestamp and digest). Use before accepting a fetched or embedded snapshot. |
-| `verifySemanticDigest(flow, semantic)` | Async companion check: verifies flow digest and matching semantic-v2 digest, generation metadata, coverage, intervention and intent denominators. Validate semantic-v2's own schema before calling. |
+| `verifySemanticDigest(flow, semantic)` | Async companion check: verifies flow digest and matching `semantic-v2` or `semantic-v3` digest, generation metadata, coverage, intervention/intent denominators, and `semantic-v3` joint suppression alignment. |
+| `validateSemantic(semantic)` | Returns `true` if `semantic` satisfies `atif-analytics/semantic-v2` (legacy) or `atif-analytics/semantic-v3` (joint `k`-anonymous `by_intent`, `formal`, and `sources` rules). |
 | `renderFlow(snapshot, options)` | Two Sankey visualizations and path tables; invalid or missing input displays an unavailable state rather than fabricating paths. Options: `idPrefix`, `headingLevel` (2–6), `tableOpen` (default false). |
 | `renderTopicMap(rows,total,options)` | Compact proportional SVG, one mark per input; rows have unique `id`, `count`, hexadecimal `color`. Exact counts must sum to total. Limit: 10 million marks. Options: `idPrefix`, `className`, `title`, `description`. |
 | `renderStrip(rows,total,options)` | Proportional SVG strip. Rows have `count`, hexadecimal `color`; sum may not exceed denominator. Options: `className`, `description`. |

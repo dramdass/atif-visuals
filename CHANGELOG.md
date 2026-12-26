@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.9
+
+- Support and validate `atif-analytics/semantic-v3` joint `k`-anonymous semantic snapshots (with `privacy.{min_count,min_sessions,cross_artifact}`, nullable `by_intent` 2D-suppressed cells and row/column/`other_tool` residuals, nullable `formal` sub-counts, and pooled `Other` sources) alongside legacy `atif-analytics/semantic-v2`.
+- Export `validateSemantic` and cross-check `flow-v1` disclosed strata against `semantic-v3` suppression masks inside `verifySemanticDigest`.
+
 ## 0.1.8
 
 - Align `validateFlow` residual privacy check with `flow.py` so valid snapshots with `0 < observable < k` (`knownVisible === 0`) or `0 < total - observable < k` (`knownHidden === 0`) are accepted.
