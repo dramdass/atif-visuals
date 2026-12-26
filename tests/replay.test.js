@@ -1,6 +1,6 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
-const {validateReplay,renderReplay}=require('../atif-replay.js')
+const {validateReplay,renderReplay,bindReplay}=require('../atif-replay.js')
 const fixture=require('../examples/replay/fixture.json')
 test('synthetic replay checked normalization and outside-verifier outcomes',()=>{
  assert.equal(validateReplay(fixture),true)
@@ -41,4 +41,11 @@ test('renderReplay rejects non-string or overlong idPrefix',()=>{
   assert.throws(()=>renderReplay(fixture,{idPrefix:bad}),TypeError)
  }
  assert.match(renderReplay(fixture,{idPrefix:'a'.repeat(128)}),new RegExp('id="'+'a'.repeat(128)+'-title"'))
+})
+
+test('bindReplay validates DOM root',()=>{
+ for(const bad of [null,undefined,{},'document',42]){
+  assert.throws(()=>bindReplay(bad),TypeError)
+ }
+ bindReplay({querySelectorAll:()=>[]})
 })

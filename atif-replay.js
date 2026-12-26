@@ -50,7 +50,8 @@
     return '<section class="ar-replay" data-ar-replay aria-labelledby="'+id+'-title"><h2 id="'+id+'-title">Synthetic ATIF trajectory replay</h2><p class="ar-task"><strong>Task:</strong> '+enc(f.task)+'</p><p>Compare the same interaction represented in a full capture and a human-input-only projection. This is a synthetic example, not a performance result.</p><div class="ar-choices" data-ar-controls hidden role="group" aria-label="Capture mode"><button type="button" data-ar-mode="full" aria-controls="'+id+'-full" aria-pressed="true">Full capture</button><button type="button" data-ar-mode="history" aria-controls="'+id+'-history" aria-pressed="false">History only</button></div><div class="ar-navigation" data-ar-controls hidden role="group" aria-label="Replay navigation"><button type="button" data-ar-prev>Previous</button><button type="button" data-ar-next>Next</button><button type="button" data-ar-reset>Reset</button><span data-ar-status role="status" aria-live="polite" tabindex="-1"></span></div>'+pane(f.full,'full',f,id)+pane(f.history,'history',f,id)+'<div data-ar-controls hidden><button type="button" data-ar-reveal>Reveal independent verifier</button></div><p class="ar-note">Replay windows describe recorded activity; they do not establish task completion or causation. No raw user logs are included.</p></section>'
   }
   function bindReplay(root){
-    const replays=[...(root.matches?.('[data-ar-replay]')?[root]:[]),...root.querySelectorAll('[data-ar-replay]')]
+    if(!root||typeof root.querySelectorAll!=='function')throw new TypeError('expected a DOM root')
+    const replays=[...(typeof root.matches==='function'&&root.matches('[data-ar-replay]')?[root]:[]),...root.querySelectorAll('[data-ar-replay]')]
     for(const el of replays){
       if(el.dataset.arBound==='1')continue
       el.dataset.arBound='1'

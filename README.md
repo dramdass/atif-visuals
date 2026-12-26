@@ -48,7 +48,7 @@ No model, API call or hosted service is involved.
 [history projection](examples/replay/history.json) · [render manifest](examples/replay/fixture.json) ·
 [deterministic fixture generator](examples/replay/build-fixture.py)
 
-Verify fixture provenance offline in an environment with ATIF-evals v0.1.10:
+Verify fixture provenance offline in an environment with ATIF-evals v0.1.11:
 
 ```sh
 python examples/replay/build-fixture.py --check

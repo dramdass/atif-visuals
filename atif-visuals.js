@@ -1,7 +1,7 @@
-/* ATIF Visuals 0.1.6 — MIT. Render closed-label aggregate snapshots only. */
+/* ATIF Visuals 0.1.7 — MIT. Render closed-label aggregate snapshots only. */
 const ATIFVisuals = (() => {
   'use strict'
-  const VERSION='0.1.6'
+  const VERSION='0.1.7'
   const COUNT_LIMIT=Number.MAX_SAFE_INTEGER
   const MAP_LIMIT=10000000
   const INTENTS={
@@ -124,6 +124,8 @@ const ATIFVisuals = (() => {
       for(const moves of strata.values())require(!moves.has('suppressed')||moves.size===1,'suppressed next-move stratum mixed with released paths')
       require(sum(a.paths.map(p=>p?.count))===a.total,'intervention paths do not conserve counts')
       require(knownVisible<=a.observable&&knownHidden<=a.total-a.observable,'observable denominator contradicts visible paths')
+      const obsRes=a.observable-knownVisible,unobsRes=(a.total-a.observable)-knownHidden,tinyPool=a.total<k&&a.paths.length===1
+      require((obsRes===0||obsRes>=k||tinyPool)&&(unobsRes===0||unobsRes>=k||tinyPool),'observable residual below privacy threshold')
     }
     const t=f.trajectories
     if(require(exactKeys(t,['total','max_inputs','paths'])&&count(t.total)&&t.total===f.sessions&&t.max_inputs===4&&Array.isArray(t.paths)&&t.paths.length<=10000,'invalid trajectory denominator or paths')){
@@ -178,28 +180,31 @@ const ATIFVisuals = (() => {
     try{return await sha256Canonical(payload)===p.snapshot_digest&&await sha256Canonical(companion)===p.semantic_digest}catch{return false}
   }
   function stableJSON(x) {
+    if(x===undefined||(typeof x==='number'&&!Number.isFinite(x)))throw new TypeError('non-JSON value')
     if(Array.isArray(x))return '['+x.map(stableJSON).join(',')+']'
     if(dict(x))return '{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+stableJSON(x[k])).join(',')+'}'
-    return JSON.stringify(x)
+    const encoded=JSON.stringify(x)
+    if(encoded===undefined)throw new TypeError('non-JSON value')
+    return encoded
   }
   async function sha256Canonical(payload) {
-    // Python's ensure_ascii=True emits escaped UTF-16 code units in JSON.
+    // Python's ensure_ascii=True emits escaped UTF-16 code units in JSON, including U+007F.
     // All current closed labels and field names are ASCII, but retain the
     // same canonical escaping if accepted metadata strings evolve.
-    const canonical=stableJSON(payload).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))
+    const canonical=stableJSON(payload).replace(/[\x7f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))
     const bytes=await globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical))
     return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
   }
   async function verifyFlowDigest(f) {
     if(!validateFlow(f).ok||!globalThis.crypto?.subtle)return false
     const payload=Object.fromEntries(Object.entries(f).filter(([k])=>!['generated_at','snapshot_digest'].includes(k)))
-    return await sha256Canonical(payload)===f.snapshot_digest
+    try{return await sha256Canonical(payload)===f.snapshot_digest}catch{return false}
   }
   async function verifySemanticDigest(f,semantic) {
     // This binds the flow to the exact validated semantic aggregate. The
     // consumer still validates the semantic-v2 schema before calling.
     if(!await verifyFlowDigest(f)||!exactKeys(semantic,SEMANTIC_KEYS)||semantic.schema!=='atif-analytics/semantic-v2')return false
-    if(!['classifier','generated_at','inputs','sessions'].every(k=>semantic[k]===f[k])||stableJSON(semantic.coverage)!==stableJSON(f.coverage))return false
+    if(!['classifier','generated_at','inputs','sessions'].every(k=>semantic[k]===f[k])||!exactKeys(semantic.coverage,COVERAGE_KEYS)||!COVERAGE_KEYS.every(k=>f.coverage[k]===semantic.coverage[k]))return false
     const intentKeys=INTERVENTION_IDS.filter(k=>k!=='suppressed')
     const obsKeys=['tool_activity','response_only','no_response']
     if(!dict(semantic.intents)||!dict(semantic.followthrough)||!intentKeys.every(k=>count(semantic.intents[k]))||!obsKeys.every(k=>count(semantic.followthrough[k]))||!count(semantic.intents.other))return false
@@ -336,7 +341,8 @@ const ATIFVisuals = (() => {
       if(panel.dataset.avBound==='1')return
       panel.dataset.avBound='1'
       panel.addEventListener('click',event=>{
-        const button=event.target.closest('button[data-av-path],button[data-av-reset]')
+        const target=event.target&&typeof event.target.closest==='function'?event.target:event.target?.parentElement
+        const button=target&&typeof target.closest==='function'?target.closest('button[data-av-path],button[data-av-reset]'):null
         if(!button||!panel.contains(button))return
         const index=button.hasAttribute('data-av-reset')?null:button.dataset.avPath
         const active=index!==null&&button.getAttribute('aria-pressed')!=='true'?index:null
@@ -344,7 +350,17 @@ const ATIFVisuals = (() => {
         panel.querySelectorAll('[data-av-ribbon]').forEach(el=>el.classList.toggle('av-active',el.dataset.avRibbon===active))
         panel.querySelectorAll('button[data-av-path]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.avPath===active)))
         const status=panel.querySelector('.av-status')
-        if(status)status.textContent=active===null?'All paths shown':'Highlighted path '+(Number(active)+1)+': '+(button.closest('tr')?.innerText||'')
+        if(status){
+          if(active===null)status.textContent='All paths shown'
+          else {
+            const row=button.closest('tr')
+            const cells=row?[...row.querySelectorAll('td[data-label]')].map(td=>{
+              const k=(td.getAttribute('data-label')||'').trim(),v=(td.textContent||'').trim()
+              return k&&v?k+': '+v:v
+            }).filter(Boolean).join(', '):''
+            status.textContent='Highlighted path '+(Number(active)+1)+(cells?': '+cells:'')
+          }
+        }
       })
     })
   }

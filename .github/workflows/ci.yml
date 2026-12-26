@@ -15,12 +15,12 @@ jobs:
       - run: npm test
       - run: npm run demo
       - run: npm run replay
-      - run: git diff --exit-code -- examples/replay/demo.html
+      - run: git diff --exit-code -- examples/demo.html examples/replay/demo.html
       - run: npm run test:browser
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: dramdass/atif-evals
-          ref: c794fe6533c1ec0f8a3262f7fa148bc73f90b9d2 # v0.1.10
+          ref: 02dc7c09d192bece48d83ede30735c143d575a7c # v0.1.11
           path: evals-upstream
           persist-credentials: false
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5

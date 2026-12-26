@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7
+
+- Reject single-snapshot k-anonymity residual differencing leaks on observable and unobservable pools in `validateFlow`.
+- Align canonical JSON escaping with Python `ensure_ascii=True` on `U+007F`, fail closed on non-JSON values in `stableJSON` and errors in `verifyFlowDigest`, guard DOM bindings in `bind()` and `bindReplay()`, check `examples/demo.html` in CI, and pin CI to ATIF-evals v0.1.11.
+
 ## 0.1.6
 
 - Enforce canonical SHA-256 digest validation on project companions (`verifyProjectDigest`) and reject malformed or prototype-polluting inputs.

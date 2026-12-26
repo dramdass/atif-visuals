@@ -190,3 +190,86 @@ test('version matches package.json, projects array is bounded, and verifyProject
  const bigintSem=structuredClone(sem);bigintSem.topics.bad=1n
  assert.equal(await V.verifyProjectDigest(validP,bigintSem),false)
 })
+
+test('validateFlow enforces privacy floor on observable and unobservable suppressed residuals',()=>{
+ const f=fixture()
+ // Base fixture has obsRes=0 and unobsRes=10 (>= 5) -> valid
+ assert.equal(V.validateFlow(f).ok,true)
+ // Differencing leak: obsRes=1 (< 5), unobsRes=9 (>= 5) -> rejected
+ const leakObs=structuredClone(f);leakObs.intervention.observable=41
+ assert.equal(V.validateFlow(leakObs).ok,false)
+ // Differencing leak: obsRes=9 (>= 5), unobsRes=1 (< 5) -> rejected
+ const leakUnobs=structuredClone(f);leakUnobs.intervention.observable=49
+ assert.equal(V.validateFlow(leakUnobs).ok,false)
+ // Valid split inside suppressed pool: obsRes=5, unobsRes=5 -> valid
+ const safeSplit=structuredClone(f);safeSplit.intervention.observable=45
+ assert.equal(V.validateFlow(safeSplit).ok,true)
+ // Tiny single pooled bucket (total < k && paths.length === 1) remains valid
+ const tiny=structuredClone(f)
+ tiny.intervention={total:3,observable:1,paths:[{intent:'suppressed',capture:'suppressed',action:'suppressed',next_move:'suppressed',count:3}]}
+ assert.equal(V.validateFlow(tiny).ok,true)
+})
+
+test('digest matches Python ensure_ascii on U+007F, rejects NaN/Infinity/undefined, and catches errors in verifyFlowDigest',async()=>{
+ const crypto=require('node:crypto')
+ const sem=require('../examples/synthetic-semantic.json')
+ const pyStable=x=>Array.isArray(x)?'['+x.map(pyStable).join(',')+']':x&&typeof x==='object'?'{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+pyStable(x[k])).join(',')+'}':JSON.stringify(x)
+ const pyHash=x=>crypto.createHash('sha256').update(pyStable(x).replace(/[\x7f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))).digest('hex')
+
+ // U+007F DEL matches Python json.dumps(..., ensure_ascii=True)
+ const semDel=structuredClone(sem)
+ semDel.sources[0].harness='Claude\x7f'
+ const pDel={schema:'atif-analytics/projects-v2',classifier:semDel.classifier,generated_at:semDel.generated_at,inputs:semDel.inputs,sessions:semDel.sessions,coverage:semDel.coverage,privacy:{min_sessions:5,partition_support:'distinct-sessions-v1'},semantic_digest:pyHash(Object.fromEntries(Object.entries(semDel).filter(([k])=>k!=='generated_at'))),projects:[{id:'example-public-project',inputs:25,sessions:5,direct_inputs:10,workspace_inputs:15,interventions:15,observable:10,verification_like:5}],unattributed_inputs:semDel.inputs-25}
+ pDel.snapshot_digest=pyHash(Object.fromEntries(Object.entries(pDel).filter(([k])=>!['generated_at','snapshot_digest'].includes(k))))
+ assert.equal(await V.verifyProjectDigest(pDel,semDel),true)
+
+ // NaN / Infinity / -Infinity / undefined must NOT silently serialize as null
+ const semNull=structuredClone(sem);semNull.sources[0].x=null
+ const pNull={...pDel,semantic_digest:pyHash(Object.fromEntries(Object.entries(semNull).filter(([k])=>k!=='generated_at')))}
+ pNull.snapshot_digest=pyHash(Object.fromEntries(Object.entries(pNull).filter(([k])=>!['generated_at','snapshot_digest'].includes(k))))
+ assert.equal(await V.verifyProjectDigest(pNull,semNull),true)
+ for(const bad of [NaN,Infinity,-Infinity,undefined]){
+  const semBad=structuredClone(semNull);semBad.sources[0].x=bad
+  assert.equal(await V.verifyProjectDigest(pNull,semBad),false)
+ }
+
+ // verifyFlowDigest catches digest errors and returns false instead of rejecting
+ const origDigest=globalThis.crypto.subtle.digest
+ globalThis.crypto.subtle.digest=async()=>{throw new Error('boom')}
+ try{assert.equal(await V.verifyFlowDigest(fixture()),false)}finally{globalThis.crypto.subtle.digest=origDigest}
+})
+
+test('bind guards non-Element targets and builds clean ARIA status from td[data-label]',()=>{
+ let clickHandler=null
+ const status={textContent:''}
+ const cells=[
+  {getAttribute:k=>k==='data-label'?'Human intervention':null,textContent:'Hypotheses'},
+  {getAttribute:k=>k==='data-label'?'Count':null,textContent:'15'},
+ ]
+ const row={querySelectorAll:sel=>sel==='td[data-label]'?cells:[]}
+ let pressed='false'
+ const button={
+  dataset:{avPath:'0'},
+  hasAttribute:()=>false,
+  getAttribute:k=>k==='aria-pressed'?pressed:null,
+  setAttribute:(k,v)=>{if(k==='aria-pressed')pressed=v},
+  closest:sel=>sel==='tr'?row:button,
+ }
+ const panel={
+  dataset:{},
+  contains:el=>el===button,
+  classList:{toggle:()=>{}},
+  querySelector:sel=>sel==='.av-status'?status:null,
+  querySelectorAll:sel=>sel==='button[data-av-path]'?[button]:[],
+  addEventListener:(ev,fn)=>{if(ev==='click')clickHandler=fn},
+ }
+ const root={querySelectorAll:sel=>sel==='[data-av-flow]'?[panel]:[]}
+ V.bind(root)
+ assert.equal(typeof clickHandler,'function')
+ // Non-Element target without closest does not throw
+ clickHandler({target:null})
+ clickHandler({target:{}})
+ // Text node target delegates via parentElement and builds clean ARIA summary
+ clickHandler({target:{parentElement:button}})
+ assert.equal(status.textContent,'Highlighted path 1: Human intervention: Hypotheses, Count: 15')
+})
