@@ -1,7 +1,7 @@
-/* ATIF Visuals 0.1.7 — MIT. Render closed-label aggregate snapshots only. */
+/* ATIF Visuals 0.1.8 — MIT. Render closed-label aggregate snapshots only. */
 const ATIFVisuals = (() => {
   'use strict'
-  const VERSION='0.1.7'
+  const VERSION='0.1.8'
   const COUNT_LIMIT=Number.MAX_SAFE_INTEGER
   const MAP_LIMIT=10000000
   const INTENTS={
@@ -38,14 +38,21 @@ const ATIFVisuals = (() => {
   const TERMINAL_IDS=['end_of_capture','continues_beyond_prefix']
   const COVERAGE_KEYS=['discovered','processed','failed','skipped','pending']
   const SEMANTIC_KEYS=['schema','classifier','generated_at','inputs','sessions','topics','resolution','intents','followthrough','formal','by_intent','sources','coverage']
+  const SEMANTIC_TOPICS=['inference','agents','world','cloud','writing','product','career','personal','mixed','coordination','unknown']
+  const RESOLUTION_KEYS=['direct','context','adjudicated','mixed','unresolved']
+  const SEMANTIC_INTENTS=['hypothesis','experimental_design','correction','architecture','implementation','question','approval','other']
+  const SEMANTIC_INTERVENTIONS=['hypothesis','experimental_design','correction','architecture','implementation']
+  const FOLLOW_KEYS=['tool_activity','response_only','no_response','history_only','message_only','verification_activity']
+  const FORMAL_KEYS=['inputs','sessions','history_only','model_check_activity']
   const own=(o,k)=>o!==null&&typeof o==='object'&&Object.hasOwn(o,k)
   const dict=o=>o!==null&&typeof o==='object'&&!Array.isArray(o)
   const exactKeys=(o,keys)=>dict(o)&&Object.keys(o).length===keys.length&&keys.every(k=>own(o,k))
-  const count=n=>Number.isSafeInteger(n)&&n>=0&&n<=COUNT_LIMIT
+  const count=n=>Number.isSafeInteger(n)&&!Object.is(n,-0)&&n>=0&&n<=COUNT_LIMIT
+  const keyedCounts=(obj,keys)=>exactKeys(obj,keys)&&keys.every(k=>own(obj,k)&&count(obj[k]))
   const positive=n=>count(n)&&n>0
   const sum=values=>values.reduce((a,b)=>a+b,0)
   const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c])
-  const number=n=>Number(n).toLocaleString('en-US')
+  const number=n=>(Object.is(n,-0)?0:Number(n)).toLocaleString('en-US')
   const pct=(n,t)=>t?(100*n/t).toFixed(1)+'%':'—'
   const idSafe=s=>typeof s==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{0,100}$/.test(s)
   const colorSafe=s=>typeof s==='string'&&/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(s)
@@ -96,7 +103,6 @@ const ATIFVisuals = (() => {
     require(typeof f.snapshot_digest==='string'&&/^[0-9a-f]{64}$/.test(f.snapshot_digest),'invalid snapshot digest')
     require(typeof f.semantic_digest==='string'&&/^[0-9a-f]{64}$/.test(f.semantic_digest),'invalid companion semantic digest')
     require(count(f.inputs)&&count(f.sessions)&&f.sessions<=f.inputs,'invalid input or session denominator')
-    const keyedCounts=(obj,keys)=>exactKeys(obj,keys)&&keys.every(k=>own(obj,k)&&count(obj[k]))
     if(require(keyedCounts(f.coverage,COVERAGE_KEYS),'invalid coverage table'))require(sum(COVERAGE_KEYS.slice(1).map(k=>f.coverage[k]))===f.coverage.discovered&&!f.coverage.pending&&!f.coverage.failed,'incomplete or inconsistent coverage')
     const k=f.privacy?.min_count
     require(exactKeys(f.privacy,['min_count'])&&Number.isSafeInteger(k)&&k>=2,'invalid privacy threshold')
@@ -125,7 +131,7 @@ const ATIFVisuals = (() => {
       require(sum(a.paths.map(p=>p?.count))===a.total,'intervention paths do not conserve counts')
       require(knownVisible<=a.observable&&knownHidden<=a.total-a.observable,'observable denominator contradicts visible paths')
       const obsRes=a.observable-knownVisible,unobsRes=(a.total-a.observable)-knownHidden,tinyPool=a.total<k&&a.paths.length===1
-      require((obsRes===0||obsRes>=k||tinyPool)&&(unobsRes===0||unobsRes>=k||tinyPool),'observable residual below privacy threshold')
+      require((knownVisible===0||obsRes===0||obsRes>=k||tinyPool)&&(knownHidden===0||unobsRes===0||unobsRes>=k||tinyPool),'observable residual below privacy threshold')
     }
     const t=f.trajectories
     if(require(exactKeys(t,['total','max_inputs','paths'])&&count(t.total)&&t.total===f.sessions&&t.max_inputs===4&&Array.isArray(t.paths)&&t.paths.length<=10000,'invalid trajectory denominator or paths')){
@@ -171,18 +177,54 @@ const ATIFVisuals = (() => {
     require([p.snapshot_digest,p.semantic_digest].every(d=>typeof d==='string'&&/^[a-f0-9]{64}$/.test(d)),'invalid digest')
     return {ok:errors.length===0,errors}
   }
+  function validateSemantic(s) {
+    if(!exactKeys(s,SEMANTIC_KEYS)||s.schema!=='atif-analytics/semantic-v2')return false
+    if(typeof s.classifier!=='string'||!/^[a-z0-9._-]{1,100}$/.test(s.classifier))return false
+    if(typeof s.generated_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(s.generated_at))return false
+    if(!count(s.inputs)||!count(s.sessions)||s.sessions>s.inputs)return false
+    if(!keyedCounts(s.topics,SEMANTIC_TOPICS)||sum(SEMANTIC_TOPICS.map(k=>s.topics[k]))!==s.inputs)return false
+    if(!keyedCounts(s.resolution,RESOLUTION_KEYS)||sum(RESOLUTION_KEYS.map(k=>s.resolution[k]))!==s.inputs)return false
+    if(s.topics.unknown!==s.resolution.unresolved)return false
+    if(!keyedCounts(s.intents,SEMANTIC_INTENTS)||sum(SEMANTIC_INTENTS.map(k=>s.intents[k]))!==s.inputs)return false
+    if(!keyedCounts(s.formal,FORMAL_KEYS)||s.formal.inputs>s.inputs||s.formal.sessions>Math.min(s.formal.inputs,s.sessions)||s.formal.history_only+s.formal.model_check_activity>s.formal.inputs)return false
+    if(!keyedCounts(s.followthrough,FOLLOW_KEYS))return false
+    if(!exactKeys(s.by_intent,SEMANTIC_INTERVENTIONS))return false
+    for(const k of SEMANTIC_INTERVENTIONS){
+      const row=s.by_intent[k]
+      if(!keyedCounts(row,FOLLOW_KEYS)||sum(FOLLOW_KEYS.slice(0,-1).map(q=>row[q]))!==s.intents[k]||row.verification_activity>row.tool_activity)return false
+    }
+    if(!FOLLOW_KEYS.every(q=>sum(SEMANTIC_INTERVENTIONS.map(k=>s.by_intent[k][q]))===s.followthrough[q]))return false
+    if(!Array.isArray(s.sources)||s.sources.length>100)return false
+    const harnesses=new Set()
+    for(const r of s.sources){
+      if(!exactKeys(r,['harness','inputs','sessions'])||typeof r.harness!=='string'||!r.harness.length||r.harness.length>100||harnesses.has(r.harness)||!count(r.inputs)||!count(r.sessions)||r.sessions>r.inputs)return false
+      harnesses.add(r.harness)
+    }
+    if(sum(s.sources.map(r=>r.inputs))!==s.inputs||sum(s.sources.map(r=>r.sessions))!==s.sessions)return false
+    if(!keyedCounts(s.coverage,COVERAGE_KEYS)||sum(COVERAGE_KEYS.slice(1).map(k=>s.coverage[k]))!==s.coverage.discovered)return false
+    return true
+  }
   function projectDetailsSupported(p) {return validateProjects(p).ok&&p.schema==='atif-analytics/projects-v2'}
   async function verifyProjectDigest(p,semantic) {
-    if(!validateProjects(p).ok||!exactKeys(semantic,SEMANTIC_KEYS)||semantic.schema!=='atif-analytics/semantic-v2'||!globalThis.crypto?.subtle)return false
-    if(!['classifier','generated_at','inputs','sessions'].every(k=>p[k]===semantic[k])||!exactKeys(semantic.coverage,COVERAGE_KEYS)||!COVERAGE_KEYS.every(k=>p.coverage[k]===semantic.coverage[k]))return false
+    if(!validateProjects(p).ok||!validateSemantic(semantic)||!globalThis.crypto?.subtle)return false
+    if(!['classifier','generated_at','inputs','sessions'].every(k=>p[k]===semantic[k])||!COVERAGE_KEYS.every(k=>p.coverage[k]===semantic.coverage[k]))return false
     const payload=Object.fromEntries(Object.entries(p).filter(([k])=>!['generated_at','snapshot_digest'].includes(k)))
     const companion=Object.fromEntries(Object.entries(semantic).filter(([k])=>k!=='generated_at'))
     try{return await sha256Canonical(payload)===p.snapshot_digest&&await sha256Canonical(companion)===p.semantic_digest}catch{return false}
   }
+  function compareCodePoints(a,b) {
+    let i=0
+    while(i<a.length&&i<b.length) {
+      const ca=a.codePointAt(i),cb=b.codePointAt(i)
+      if(ca!==cb)return ca-cb
+      i+=ca>0xffff?2:1
+    }
+    return a.length-b.length
+  }
   function stableJSON(x) {
-    if(x===undefined||(typeof x==='number'&&!Number.isFinite(x)))throw new TypeError('non-JSON value')
+    if(x===undefined||(typeof x==='number'&&(!Number.isFinite(x)||Object.is(x,-0))))throw new TypeError('non-JSON value')
     if(Array.isArray(x))return '['+x.map(stableJSON).join(',')+']'
-    if(dict(x))return '{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+stableJSON(x[k])).join(',')+'}'
+    if(dict(x))return '{'+Object.keys(x).sort(compareCodePoints).map(k=>JSON.stringify(k)+':'+stableJSON(x[k])).join(',')+'}'
     const encoded=JSON.stringify(x)
     if(encoded===undefined)throw new TypeError('non-JSON value')
     return encoded
@@ -201,13 +243,11 @@ const ATIFVisuals = (() => {
     try{return await sha256Canonical(payload)===f.snapshot_digest}catch{return false}
   }
   async function verifySemanticDigest(f,semantic) {
-    // This binds the flow to the exact validated semantic aggregate. The
-    // consumer still validates the semantic-v2 schema before calling.
-    if(!await verifyFlowDigest(f)||!exactKeys(semantic,SEMANTIC_KEYS)||semantic.schema!=='atif-analytics/semantic-v2')return false
-    if(!['classifier','generated_at','inputs','sessions'].every(k=>semantic[k]===f[k])||!exactKeys(semantic.coverage,COVERAGE_KEYS)||!COVERAGE_KEYS.every(k=>f.coverage[k]===semantic.coverage[k]))return false
+    // This binds the flow to the exact validated semantic aggregate.
+    if(!await verifyFlowDigest(f)||!validateSemantic(semantic))return false
+    if(!['classifier','generated_at','inputs','sessions'].every(k=>semantic[k]===f[k])||!COVERAGE_KEYS.every(k=>f.coverage[k]===semantic.coverage[k]))return false
     const intentKeys=INTERVENTION_IDS.filter(k=>k!=='suppressed')
     const obsKeys=['tool_activity','response_only','no_response']
-    if(!dict(semantic.intents)||!dict(semantic.followthrough)||!intentKeys.every(k=>count(semantic.intents[k]))||!obsKeys.every(k=>count(semantic.followthrough[k]))||!count(semantic.intents.other))return false
     if(sum(intentKeys.map(k=>semantic.intents[k]))!==f.intervention.total||sum(obsKeys.map(k=>semantic.followthrough[k]))!==f.intervention.observable||semantic.intents.other!==f.intent_resolution.explicit_other+f.intent_resolution.abstained)return false
     const payload=Object.fromEntries(Object.entries(semantic).filter(([k])=>k!=='generated_at'))
     try{return await sha256Canonical(payload)===f.semantic_digest}catch{return false}
@@ -270,10 +310,11 @@ const ATIFVisuals = (() => {
       })
       return {...s,x,nodes}
     })
+    const stageMaps=stages.map(s=>new Map(s.nodes.map(node=>[node.id,node])))
     const ribbons=model.paths.map((p,index)=>{
       const h=p.count*scale
       const points=p.states.map((id,i)=>{
-        const node=stages[i].nodes.find(x=>x.id===id),y=node.offset;node.offset+=h
+        const node=stageMaps[i].get(id),y=node.offset;node.offset+=h
         return {x:node.x,y,h,w:node.w}
       })
       const segments=points.slice(0,-1).map((a,i)=>{
@@ -368,6 +409,6 @@ const ATIFVisuals = (() => {
     const ready=()=>bind(document)
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready()
   }
-  return Object.freeze({version:VERSION,validateFlow,verifyFlowDigest,verifySemanticDigest,validateProjects,projectDetailsSupported,verifyProjectDigest,renderTopicMap,renderStrip,interventionModel,trajectoryModel,layoutSankey,renderSankey,renderFlow,bind})
+  return Object.freeze({version:VERSION,validateFlow,verifyFlowDigest,verifySemanticDigest,validateProjects,projectDetailsSupported,verifyProjectDigest,stableJSON,renderTopicMap,renderStrip,interventionModel,trajectoryModel,layoutSankey,renderSankey,renderFlow,bind})
 })()
 if(typeof module==='object'&&module.exports)module.exports=ATIFVisuals

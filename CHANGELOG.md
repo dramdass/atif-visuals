@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.8
+
+- Align `validateFlow` residual privacy check with `flow.py` so valid snapshots with `0 < observable < k` (`knownVisible === 0`) or `0 < total - observable < k` (`knownHidden === 0`) are accepted.
+- Index Sankey stage nodes with `Map` in `layoutSankey` to eliminate `O(P^2)` lookup cost on large path sets.
+- Sort object keys by Unicode code point in `stableJSON` for full parity with Python `json.dumps(..., sort_keys=True)`, and reject `-0` in `count()` and `stableJSON()`.
+- Strictly validate nested `semantic` tables (`topics`, `resolution`, `intents`, `followthrough`, `formal`, `by_intent`, `sources`, `coverage`) inside `verifyProjectDigest` and `verifySemanticDigest`.
+- Add CI timeout and upgrade CI actions to Node 24 pinned SHAs.
+
 ## 0.1.7
 
 - Reject single-snapshot k-anonymity residual differencing leaks on observable and unobservable pools in `validateFlow`.

@@ -223,14 +223,11 @@ test('digest matches Python ensure_ascii on U+007F, rejects NaN/Infinity/undefin
  pDel.snapshot_digest=pyHash(Object.fromEntries(Object.entries(pDel).filter(([k])=>!['generated_at','snapshot_digest'].includes(k))))
  assert.equal(await V.verifyProjectDigest(pDel,semDel),true)
 
- // NaN / Infinity / -Infinity / undefined must NOT silently serialize as null
- const semNull=structuredClone(sem);semNull.sources[0].x=null
- const pNull={...pDel,semantic_digest:pyHash(Object.fromEntries(Object.entries(semNull).filter(([k])=>k!=='generated_at')))}
- pNull.snapshot_digest=pyHash(Object.fromEntries(Object.entries(pNull).filter(([k])=>!['generated_at','snapshot_digest'].includes(k))))
- assert.equal(await V.verifyProjectDigest(pNull,semNull),true)
- for(const bad of [NaN,Infinity,-Infinity,undefined]){
-  const semBad=structuredClone(semNull);semBad.sources[0].x=bad
-  assert.equal(await V.verifyProjectDigest(pNull,semBad),false)
+ // NaN / Infinity / -Infinity / undefined / -0 must NOT silently serialize as null/0
+ for(const bad of [NaN,Infinity,-Infinity,undefined,-0]){
+  assert.throws(()=>V.stableJSON({a:bad}),TypeError)
+  const semBad=structuredClone(sem);semBad.topics.inference=bad
+  assert.equal(await V.verifyProjectDigest(pDel,semBad),false)
  }
 
  // verifyFlowDigest catches digest errors and returns false instead of rejecting
@@ -272,4 +269,129 @@ test('bind guards non-Element targets and builds clean ARIA status from td[data-
  // Text node target delegates via parentElement and builds clean ARIA summary
  clickHandler({target:{parentElement:button}})
  assert.equal(status.textContent,'Highlighted path 1: Human intervention: Hypotheses, Count: 15')
+})
+
+test('wave3: validateFlow parity with flow.py when knownVisible===0 or knownHidden===0',()=>{
+ // Valid snapshot with 0 < observable < k (knownVisible === 0) and unobsRes = 18 - 13 = 5 >= k
+ const fObsSmall=fixture()
+ fObsSmall.intervention={
+  total:20,
+  observable:2,
+  paths:[
+   {intent:'architecture',capture:'history_only',action:'not_observable',next_move:'correction',count:13},
+   {intent:'suppressed',capture:'suppressed',action:'suppressed',next_move:'suppressed',count:7},
+  ],
+ }
+ assert.equal(V.validateFlow(fObsSmall).ok,true)
+
+ // Same observable=2 but unobsRes = 18 - 15 = 3 < k with knownHidden > 0 -> still rejected
+ const fObsSmallLeakUnobs=fixture()
+ fObsSmallLeakUnobs.intervention={
+  total:20,
+  observable:2,
+  paths:[
+   {intent:'architecture',capture:'history_only',action:'not_observable',next_move:'correction',count:15},
+   {intent:'suppressed',capture:'suppressed',action:'suppressed',next_move:'suppressed',count:5},
+  ],
+ }
+ assert.equal(V.validateFlow(fObsSmallLeakUnobs).ok,false)
+
+ // Valid snapshot with 0 < total - observable < k (knownHidden === 0) and obsRes = 18 - 13 = 5 >= k
+ const fUnobsSmall=fixture()
+ fUnobsSmall.intervention={
+  total:20,
+  observable:18,
+  paths:[
+   {intent:'hypothesis',capture:'full',action:'verification_like',next_move:'correction',count:13},
+   {intent:'suppressed',capture:'suppressed',action:'suppressed',next_move:'suppressed',count:7},
+  ],
+ }
+ assert.equal(V.validateFlow(fUnobsSmall).ok,true)
+
+ // Differencing leak still rejected when knownVisible > 0 and 0 < obsRes < k
+ const fLeakObs=fixture()
+ fLeakObs.intervention={
+  total:25,
+  observable:12,
+  paths:[
+   {intent:'hypothesis',capture:'full',action:'verification_like',next_move:'correction',count:10},
+   {intent:'architecture',capture:'history_only',action:'not_observable',next_move:'correction',count:8},
+   {intent:'suppressed',capture:'suppressed',action:'suppressed',next_move:'suppressed',count:7},
+  ],
+ }
+ assert.equal(V.validateFlow(fLeakObs).ok,false)
+})
+
+test('wave3: reject negative zero -0 in counts across validators and charts',()=>{
+ const f=fixture()
+ f.coverage.failed=-0
+ assert.equal(V.validateFlow(f).ok,false)
+ const f2=fixture()
+ f2.inputs=-0
+ assert.equal(V.validateFlow(f2).ok,false)
+ assert.throws(()=>V.renderTopicMap([{id:'a',count:-0,color:'#334455'}],0))
+ assert.throws(()=>V.renderStrip([{count:-0,color:'#334455'}],0))
+ const sem=require('../examples/synthetic-semantic.json')
+ const p={schema:'atif-analytics/projects-v1',classifier:sem.classifier,generated_at:sem.generated_at,inputs:sem.inputs,sessions:sem.sessions,coverage:sem.coverage,privacy:{min_sessions:5},semantic_digest:'0'.repeat(64),snapshot_digest:'0'.repeat(64),projects:[],unattributed_inputs:-0}
+ assert.equal(V.validateProjects(p).ok,false)
+})
+
+test('wave3: stableJSON sorts keys by Unicode code point matching Python sort_keys=True',()=>{
+ // U+FF00 (65280) < U+1F600 (128512) by code point, whereas UTF-16 puts 0xD83D < 0xFF00
+ const obj={'\u{1F600}':1,'\uFF00':2,'\uE000':3,'z':4}
+ assert.equal(V.stableJSON(obj),'{"z":4,"\uE000":3,"\uFF00":2,"\u{1F600}":1}')
+})
+
+test('wave3: layoutSankey scales linearly on large path counts',()=>{
+ const n=5000
+ const paths=Array.from({length:n},(_,i)=>({states:['s_'+i,'t_'+i],capture:'full',count:1}))
+ const model={total:n,stages:[{id:'a',label:'A'},{id:'b',label:'B'}],paths}
+ const t0=Date.now()
+ const layout=V.layoutSankey(model)
+ const elapsed=Date.now()-t0
+ assert.equal(layout.ribbons.length,n)
+ assert.equal(layout.stages[0].nodes.length,n)
+ assert.ok(elapsed<5000,`layoutSankey took ${elapsed}ms`)
+})
+
+test('wave3: verifyProjectDigest and verifySemanticDigest strictly validate nested semantic tables',async()=>{
+ const crypto=require('node:crypto')
+ const f=fixture(),sem=require('../examples/synthetic-semantic.json')
+ const pyHash=x=>crypto.createHash('sha256').update(V.stableJSON(x).replace(/[\x7f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))).digest('hex')
+ const makeProject=s=>{
+  const p={schema:'atif-analytics/projects-v2',classifier:s.classifier,generated_at:s.generated_at,inputs:s.inputs,sessions:s.sessions,coverage:s.coverage,privacy:{min_sessions:5,partition_support:'distinct-sessions-v1'},semantic_digest:pyHash(Object.fromEntries(Object.entries(s).filter(([k])=>k!=='generated_at'))),projects:[{id:'example-public-project',inputs:25,sessions:5,direct_inputs:10,workspace_inputs:15,interventions:15,observable:10,verification_like:5}],unattributed_inputs:s.inputs-25}
+  p.snapshot_digest=pyHash(Object.fromEntries(Object.entries(p).filter(([k])=>!['generated_at','snapshot_digest'].includes(k))))
+  return p
+ }
+ const makeFlow=s=>{
+  const fl=structuredClone(f)
+  fl.semantic_digest=pyHash(Object.fromEntries(Object.entries(s).filter(([k])=>k!=='generated_at')))
+  fl.snapshot_digest=pyHash(Object.fromEntries(Object.entries(fl).filter(([k])=>!['generated_at','snapshot_digest'].includes(k))))
+  return fl
+ }
+
+ const mutations=[
+  s=>{s.topics.smuggled=0},
+  s=>{s.resolution.smuggled=0},
+  s=>{s.intents.smuggled=0},
+  s=>{s.followthrough.smuggled=0},
+  s=>{s.formal.smuggled=0},
+  s=>{s.by_intent.smuggled={tool_activity:0,response_only:0,no_response:0,history_only:0,message_only:0,verification_activity:0}},
+  s=>{s.by_intent.hypothesis.smuggled=0},
+  s=>{s.sources[0].x=null},
+  s=>{s.sources[0].extra='leak'},
+  s=>{s.coverage.extra=0},
+  s=>{s.topics.inference=10}, // breaks sum === inputs
+  s=>{s.topics.unknown=22;s.topics.inference=43}, // breaks unknown === unresolved
+  s=>{s.by_intent.hypothesis.verification_activity=16}, // > tool_activity
+  s=>{s.formal.inputs=101}, // > inputs
+ ]
+ for(const mutate of mutations){
+  const badSem=structuredClone(sem)
+  mutate(badSem)
+  const p=makeProject(badSem)
+  const fl=makeFlow(badSem)
+  assert.equal(await V.verifyProjectDigest(p,badSem),false,mutate.toString())
+  assert.equal(await V.verifySemanticDigest(fl,badSem),false,mutate.toString())
+ }
 })
