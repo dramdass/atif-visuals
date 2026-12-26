@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+
+- Enforce canonical SHA-256 digest validation on project companions (`verifyProjectDigest`) and reject malformed or prototype-polluting inputs.
+- Bound topic map and strip input sizes, validate CSS class/ID prefixes strictly, and align CI with ATIF-evals v0.1.10.
+
 ## 0.1.5
 
 - Reject synthetic replays that compare a full capture with a mismatched history projection. Ordered human text must agree; step IDs may be renumbered.

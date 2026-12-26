@@ -1,7 +1,7 @@
-/* ATIF Visuals 0.1.4 — MIT. Render closed-label aggregate snapshots only. */
+/* ATIF Visuals 0.1.6 — MIT. Render closed-label aggregate snapshots only. */
 const ATIFVisuals = (() => {
   'use strict'
-  const VERSION='0.1.4'
+  const VERSION='0.1.6'
   const COUNT_LIMIT=Number.MAX_SAFE_INTEGER
   const MAP_LIMIT=10000000
   const INTENTS={
@@ -37,6 +37,7 @@ const ATIFVisuals = (() => {
   const MOVE_IDS=['hypothesis','experimental_design','architecture','correction','implementation','question','approval','other','unknown','suppressed']
   const TERMINAL_IDS=['end_of_capture','continues_beyond_prefix']
   const COVERAGE_KEYS=['discovered','processed','failed','skipped','pending']
+  const SEMANTIC_KEYS=['schema','classifier','generated_at','inputs','sessions','topics','resolution','intents','followthrough','formal','by_intent','sources','coverage']
   const own=(o,k)=>o!==null&&typeof o==='object'&&Object.hasOwn(o,k)
   const dict=o=>o!==null&&typeof o==='object'&&!Array.isArray(o)
   const exactKeys=(o,keys)=>dict(o)&&Object.keys(o).length===keys.length&&keys.every(k=>own(o,k))
@@ -155,7 +156,7 @@ const ATIFVisuals = (() => {
     const support=p.schema==='atif-analytics/projects-v2'
       ? exactKeys(p.privacy,['min_sessions','partition_support'])&&p.privacy.partition_support==='distinct-sessions-v1'
       : exactKeys(p.privacy,['min_sessions'])
-    if(!require(support&&count(k)&&k>=5&&Array.isArray(p.projects),'invalid privacy threshold'))return {ok:false,errors}
+    if(!require(support&&count(k)&&k>=5&&Array.isArray(p.projects)&&p.projects.length<=1000,'invalid privacy threshold or project count'))return {ok:false,errors}
     const ids=new Set()
     for(const row of p.projects){
       if(!require(exactKeys(row,['id','inputs','sessions','direct_inputs','workspace_inputs','interventions','observable','verification_like'])&&typeof row.id==='string'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(row.id)&&!ids.has(row.id),'invalid project row'))continue
@@ -170,11 +171,11 @@ const ATIFVisuals = (() => {
   }
   function projectDetailsSupported(p) {return validateProjects(p).ok&&p.schema==='atif-analytics/projects-v2'}
   async function verifyProjectDigest(p,semantic) {
-    if(!validateProjects(p).ok||!dict(semantic)||semantic.schema!=='atif-analytics/semantic-v2'||!globalThis.crypto?.subtle)return false
-    if(!['classifier','generated_at','inputs','sessions'].every(k=>p[k]===semantic[k])||!COVERAGE_KEYS.every(k=>p.coverage[k]===semantic.coverage?.[k]))return false
+    if(!validateProjects(p).ok||!exactKeys(semantic,SEMANTIC_KEYS)||semantic.schema!=='atif-analytics/semantic-v2'||!globalThis.crypto?.subtle)return false
+    if(!['classifier','generated_at','inputs','sessions'].every(k=>p[k]===semantic[k])||!exactKeys(semantic.coverage,COVERAGE_KEYS)||!COVERAGE_KEYS.every(k=>p.coverage[k]===semantic.coverage[k]))return false
     const payload=Object.fromEntries(Object.entries(p).filter(([k])=>!['generated_at','snapshot_digest'].includes(k)))
     const companion=Object.fromEntries(Object.entries(semantic).filter(([k])=>k!=='generated_at'))
-    return await sha256Canonical(payload)===p.snapshot_digest&&await sha256Canonical(companion)===p.semantic_digest
+    try{return await sha256Canonical(payload)===p.snapshot_digest&&await sha256Canonical(companion)===p.semantic_digest}catch{return false}
   }
   function stableJSON(x) {
     if(Array.isArray(x))return '['+x.map(stableJSON).join(',')+']'
@@ -197,7 +198,7 @@ const ATIFVisuals = (() => {
   async function verifySemanticDigest(f,semantic) {
     // This binds the flow to the exact validated semantic aggregate. The
     // consumer still validates the semantic-v2 schema before calling.
-    if(!await verifyFlowDigest(f)||!exactKeys(semantic,['schema','classifier','generated_at','inputs','sessions','topics','resolution','intents','followthrough','formal','by_intent','sources','coverage'])||semantic.schema!=='atif-analytics/semantic-v2')return false
+    if(!await verifyFlowDigest(f)||!exactKeys(semantic,SEMANTIC_KEYS)||semantic.schema!=='atif-analytics/semantic-v2')return false
     if(!['classifier','generated_at','inputs','sessions'].every(k=>semantic[k]===f[k])||stableJSON(semantic.coverage)!==stableJSON(f.coverage))return false
     const intentKeys=INTERVENTION_IDS.filter(k=>k!=='suppressed')
     const obsKeys=['tool_activity','response_only','no_response']

@@ -159,3 +159,34 @@ test('project aggregate is strictly bound to semantic data and privacy floors',a
  const different=structuredClone(sem);different.topics.agents++;different.topics.inference--
  assert.equal(await V.verifyProjectDigest(p,different),false)
 })
+
+test('version matches package.json, projects array is bounded, and verifyProjectDigest fails closed',async()=>{
+ const pkg=require('../package.json')
+ assert.equal(V.version,pkg.version)
+ const sem=require('../examples/synthetic-semantic.json')
+ const crypto=require('node:crypto')
+ const stable=x=>Array.isArray(x)?'['+x.map(stable).join(',')+']':x&&typeof x==='object'?'{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+stable(x[k])).join(',')+'}':JSON.stringify(x)
+ const hash=x=>crypto.createHash('sha256').update(stable(x)).digest('hex')
+ const projects=Array.from({length:1001},(_,i)=>({id:`proj-${i}`,inputs:5,sessions:5,direct_inputs:null,workspace_inputs:null,interventions:null,observable:null,verification_like:null}))
+ const big={schema:'atif-analytics/projects-v1',classifier:sem.classifier,generated_at:sem.generated_at,inputs:1001*5,sessions:5,coverage:sem.coverage,privacy:{min_sessions:5},semantic_digest:'0'.repeat(64),snapshot_digest:'0'.repeat(64),projects,unattributed_inputs:0}
+ assert.equal(V.validateProjects(big).ok,false)
+ const validP={schema:'atif-analytics/projects-v2',classifier:sem.classifier,generated_at:sem.generated_at,inputs:sem.inputs,sessions:sem.sessions,coverage:sem.coverage,privacy:{min_sessions:5,partition_support:'distinct-sessions-v1'},semantic_digest:hash(Object.fromEntries(Object.entries(sem).filter(([k])=>k!=='generated_at'))),projects:[{id:'example-public-project',inputs:25,sessions:5,direct_inputs:10,workspace_inputs:15,interventions:15,observable:10,verification_like:5}],unattributed_inputs:sem.inputs-25}
+ validP.snapshot_digest=hash(Object.fromEntries(Object.entries(validP).filter(([k])=>!['generated_at','snapshot_digest'].includes(k))))
+ assert.equal(await V.verifyProjectDigest(validP,sem),true)
+ // Extra key in semantic must be rejected even if digest matched
+ const extraSem={...sem,raw:'private'}
+ const validPExtra={...validP,semantic_digest:hash(Object.fromEntries(Object.entries(extraSem).filter(([k])=>k!=='generated_at')))}
+ validPExtra.snapshot_digest=hash(Object.fromEntries(Object.entries(validPExtra).filter(([k])=>!['generated_at','snapshot_digest'].includes(k))))
+ assert.equal(await V.verifyProjectDigest(validPExtra,extraSem),false)
+ // Missing key in semantic rejected
+ const missingSem=structuredClone(sem);delete missingSem.sources
+ assert.equal(await V.verifyProjectDigest(validP,missingSem),false)
+ // Extra key in semantic.coverage rejected
+ const badCov=structuredClone(sem);badCov.coverage.extra=0
+ assert.equal(await V.verifyProjectDigest(validP,badCov),false)
+ // Non-serializable semantic value returns false instead of throwing
+ const circular=structuredClone(sem);circular.topics.self=circular
+ assert.equal(await V.verifyProjectDigest(validP,circular),false)
+ const bigintSem=structuredClone(sem);bigintSem.topics.bad=1n
+ assert.equal(await V.verifyProjectDigest(validP,bigintSem),false)
+})

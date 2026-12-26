@@ -1,5 +1,5 @@
 """Generate deterministic synthetic ATIF capture and external verification evidence.
-Run with the public pinned atif-evals v0.1.4 environment. No model or network.
+Run with the public pinned atif-evals v0.1.10 environment. No model or network.
 """
 import argparse,json
 from pathlib import Path

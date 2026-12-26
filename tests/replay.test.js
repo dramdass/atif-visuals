@@ -35,3 +35,10 @@ test('history must be the same ordered human input projection, regardless of ren
   assert.throws(()=>renderReplay(f))
  }
 })
+
+test('renderReplay rejects non-string or overlong idPrefix',()=>{
+ for(const bad of [null,123,true,['ok'],{toString:()=>'ok'},'','a'.repeat(129)]){
+  assert.throws(()=>renderReplay(fixture,{idPrefix:bad}),TypeError)
+ }
+ assert.match(renderReplay(fixture,{idPrefix:'a'.repeat(128)}),new RegExp('id="'+'a'.repeat(128)+'-title"'))
+})
