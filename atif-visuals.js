@@ -1,4 +1,4 @@
-/* ATIF Visuals 0.1.9 — MIT. Render closed-label aggregate snapshots only. */
+/* ATIF Visuals 0.1.9 — Apache-2.0. Render closed-label aggregate snapshots only. */
 const ATIFVisuals = (() => {
   'use strict'
   const VERSION='0.1.9'

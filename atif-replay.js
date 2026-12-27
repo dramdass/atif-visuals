@@ -1,4 +1,4 @@
-/* ATIF Visuals synthetic replay component — MIT. Never render private logs publicly. */
+/* ATIF Visuals synthetic replay component — Apache-2.0. Never render private logs publicly. */
 ;(function(root,factory){
   const api=factory()
   if(typeof module==='object'&&module.exports)module.exports=api

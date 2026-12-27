@@ -112,7 +112,7 @@ The plots describe recorded behavior, not causal influence, success, quality or 
 
 The chart renderer is local, dependency-free JavaScript. Run `npm test`; deterministic synthetic fixtures cover mass conservation, repeated turns, deduplication validation, privacy thresholds, empty states, label escaping and invalid snapshots. The server-generated example also tests progressive enhancement without script-dependent content. No service credentials or network requests are required. For progressive-enhancement smoke testing with a caller-installed Playwright and Chrome, run `PLAYWRIGHT_PATH=/path/to/playwright CHROME_PATH=/path/to/chrome node tests/browser-smoke.cjs` after generating the demo. This checks 320, 390, 768 and 1440 pixel viewports, keyboard highlighting/reset, exact tables with JavaScript off, and layout overflow.
 
-MIT licensed.
+Apache-2.0 licensed.
 
 ## Project attribution validation
 

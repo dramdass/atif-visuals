@@ -2,7 +2,7 @@
   "name": "atif-visuals",
   "version": "0.1.9",
   "description": "Privacy-preserving visualizations for ATIF aggregate analytics",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "main": "atif-visuals.js",
   "files": [
     "atif-visuals.js",
