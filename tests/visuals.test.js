@@ -555,3 +555,87 @@ test('wave4: semantic-v3 joint k-anonymity validation, digests, and negative rej
  assert.equal(V.validateFlow(leakFlow).ok,true)
  assert.equal(await V.verifySemanticDigest(leakFlow,semV3),false)
 })
+
+test('validateProjects unattributed floor and verifyProjectDigest cross-snapshot residual k-anonymity',async()=>{
+ const crypto=require('node:crypto')
+ const sem=require('../examples/synthetic-semantic.json')
+ // sem has inputs=100, semI=65, semO=40, semV=15, k=5
+ const pyHash=x=>crypto.createHash('sha256').update(V.stableJSON(x).replace(/[\x7f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))).digest('hex')
+ const semDigest=pyHash(Object.fromEntries(Object.entries(sem).filter(([k])=>k!=='generated_at')))
+ const buildProject=(projects,unattributed,overrides={})=>{
+  const p={
+   schema:'atif-analytics/projects-v2',
+   classifier:sem.classifier,
+   generated_at:sem.generated_at,
+   inputs:sem.inputs,
+   sessions:sem.sessions,
+   coverage:sem.coverage,
+   privacy:{min_sessions:5,partition_support:'distinct-sessions-v1'},
+   semantic_digest:semDigest,
+   projects,
+   unattributed_inputs:unattributed,
+   ...overrides,
+  }
+  p.snapshot_digest=pyHash(Object.fromEntries(Object.entries(p).filter(([k])=>!['generated_at','snapshot_digest'].includes(k))))
+  return p
+ }
+
+ // 1. validateProjects enforces unattributed_inputs === 0 || >= k || (projects.length === 0 && unattributed === inputs).
+ const subKUnattr=buildProject(
+  [{id:'proj-a',inputs:97,sessions:15,direct_inputs:50,workspace_inputs:47,interventions:null,observable:null,verification_like:null}],
+  3,
+ )
+ assert.equal(V.validateProjects(subKUnattr).ok,false)
+ assert.equal(await V.verifyProjectDigest(subKUnattr,sem),false)
+
+ const zeroUnattr=buildProject(
+  [{id:'proj-a',inputs:100,sessions:20,direct_inputs:50,workspace_inputs:50,interventions:null,observable:null,verification_like:null}],
+  0,
+ )
+ assert.equal(V.validateProjects(zeroUnattr).ok,true)
+ assert.equal(await V.verifyProjectDigest(zeroUnattr,sem),true)
+
+ const tinyEmpty=buildProject([],3,{inputs:3,sessions:2})
+ assert.equal(V.validateProjects(tinyEmpty).ok,true)
+
+ // 2. verifyProjectDigest enforces cross-snapshot residual k-anonymity across (resIn, resI, resO, resV).
+ // All-zero residual when single disclosed project accounts for entire population -> valid.
+ const exactAll=buildProject(
+  [{id:'proj-a',inputs:100,sessions:20,direct_inputs:50,workspace_inputs:50,interventions:65,observable:40,verification_like:15}],
+  0,
+ )
+ assert.equal(V.validateProjects(exactAll).ok,true)
+ assert.equal(await V.verifyProjectDigest(exactAll,sem),true)
+
+ // Safe residuals (>= 5 across every bin): resIn=30, resI=20, resO=10, resV=5 (diffs: 10, 10, 5, 5) -> valid.
+ const safeRes=buildProject(
+  [{id:'proj-a',inputs:70,sessions:12,direct_inputs:35,workspace_inputs:35,interventions:45,observable:30,verification_like:10}],
+  30,
+ )
+ assert.equal(V.validateProjects(safeRes).ok,true)
+ assert.equal(await V.verifyProjectDigest(safeRes,sem),true)
+
+ const badResidualCases=[
+  // resV = 15 - 12 = 3 (< 5)
+  ['sub-k resV', [{id:'proj-a',inputs:70,sessions:12,direct_inputs:35,workspace_inputs:35,interventions:45,observable:30,verification_like:12}], 30],
+  // resO - resV = (40-32) - (15-10) = 8 - 5 = 3 (< 5)
+  ['sub-k resO-resV', [{id:'proj-a',inputs:70,sessions:12,direct_inputs:35,workspace_inputs:35,interventions:45,observable:32,verification_like:10}], 30],
+  // resI - resO = (65-52) - (40-30) = 13 - 10 = 3 (< 5)
+  ['sub-k resI-resO', [{id:'proj-a',inputs:70,sessions:12,direct_inputs:35,workspace_inputs:35,interventions:52,observable:30,verification_like:10}], 30],
+  // resIn - resI = (100-72) - (65-40) = 28 - 25 = 3 (< 5)
+  ['sub-k resIn-resI', [{id:'proj-a',inputs:72,sessions:12,direct_inputs:36,workspace_inputs:36,interventions:40,observable:30,verification_like:10}], 28],
+  // resV = 15 - 20 = -5 (< 0)
+  ['negative resV', [{id:'proj-a',inputs:70,sessions:12,direct_inputs:35,workspace_inputs:35,interventions:45,observable:30,verification_like:20}], 30],
+  // resI = 65 - 62 = 3 (< 5)
+  ['sub-k resI', [{id:'proj-a',inputs:80,sessions:15,direct_inputs:40,workspace_inputs:40,interventions:62,observable:40,verification_like:15}], 20],
+ ]
+ for(const [label,rows,unattr] of badResidualCases){
+  const bad=buildProject(rows,unattr)
+  assert.equal(V.validateProjects(bad).ok,true,label+' should pass standalone schema check')
+  assert.equal(await V.verifyProjectDigest(bad,sem),false,label+' must be rejected by cross-snapshot residual check')
+ }
+
+ // CI workflow has top-level concurrency block.
+ const ci=fs.readFileSync(require.resolve('../.github/workflows/ci.yml'),'utf8')
+ assert.match(ci,/\nconcurrency:\n/)
+})

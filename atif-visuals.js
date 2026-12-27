@@ -177,6 +177,7 @@ const ATIFVisuals = (() => {
       require((i===null&&o===null&&v===null)||([i,o,v].every(count)&&0<=v&&v<=o&&o<=i&&i<=n&&[n-i,i-o,o-v,v].every(x=>x===0||x>=k)),'intervention counts')
     }
     require(p.projects.every(r=>dict(r)&&count(r.inputs))&&sum(p.projects.map(r=>r.inputs))+p.unattributed_inputs===p.inputs,'project totals')
+    require(p.unattributed_inputs===0||p.unattributed_inputs>=k||(p.projects.length===0&&p.unattributed_inputs===p.inputs),'unattributed inputs below privacy threshold')
     require([p.snapshot_digest,p.semantic_digest].every(d=>typeof d==='string'&&/^[a-f0-9]{64}$/.test(d)),'invalid digest')
     return {ok:errors.length===0,errors}
   }
@@ -286,6 +287,19 @@ const ATIFVisuals = (() => {
   async function verifyProjectDigest(p,semantic) {
     if(!validateProjects(p).ok||!validateSemantic(semantic)||!globalThis.crypto?.subtle)return false
     if(!['classifier','generated_at','inputs','sessions'].every(k=>p[k]===semantic[k])||!COVERAGE_KEYS.every(k=>p.coverage[k]===semantic.coverage[k]))return false
+    const disclosed=p.projects.filter(r=>r.interventions!==null)
+    if(disclosed.length){
+      const k=p.privacy.min_sessions
+      const semI=sum(SEMANTIC_INTERVENTIONS.map(m=>semantic.intents[m]))
+      const semO=sum(['tool_activity','response_only','no_response'].map(m=>semantic.followthrough[m]))
+      const semV=semantic.followthrough.verification_activity
+      const resIn=p.inputs-sum(disclosed.map(r=>r.inputs))
+      const resI=semI-sum(disclosed.map(r=>r.interventions))
+      const resO=semO-sum(disclosed.map(r=>r.observable))
+      const resV=semV-sum(disclosed.map(r=>r.verification_like))
+      if(!(0<=resV&&resV<=resO&&resO<=resI&&resI<=resIn))return false
+      if(![resI,resO,resV,resI-resO,resO-resV,resIn-resI].every(x=>x===0||x>=k))return false
+    }
     const payload=Object.fromEntries(Object.entries(p).filter(([k])=>!['generated_at','snapshot_digest'].includes(k)))
     const companion=Object.fromEntries(Object.entries(semantic).filter(([k])=>k!=='generated_at'))
     try{return await sha256Canonical(payload)===p.snapshot_digest&&await sha256Canonical(companion)===p.semantic_digest}catch{return false}
