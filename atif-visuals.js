@@ -109,8 +109,14 @@ const ATIFVisuals = (() => {
     if(require(keyedCounts(f.coverage,COVERAGE_KEYS),'invalid coverage table'))require(sum(COVERAGE_KEYS.slice(1).map(k=>f.coverage[k]))===f.coverage.discovered&&!f.coverage.pending&&!f.coverage.failed,'incomplete or inconsistent coverage')
     const k=f.privacy?.min_count
     require(exactKeys(f.privacy,['min_count'])&&Number.isSafeInteger(k)&&k>=2,'invalid privacy threshold')
-    if(require(keyedCounts(f.intent_resolution,['classified','explicit_other','abstained']),'invalid intent resolution table')){
-      require(sum(['classified','explicit_other','abstained'].map(x=>f.intent_resolution[x]))===f.inputs,'intent resolution does not conserve inputs')
+    const q=f.intent_resolution
+    if(require(exactKeys(q,['classified','explicit_other','abstained'])&&count(q.classified),'invalid intent resolution table')){
+      if(q.explicit_other===null||q.abstained===null){
+        require(q.explicit_other===null&&q.abstained===null&&q.classified<f.inputs,'invalid suppressed intent resolution')
+      } else {
+        require(count(q.explicit_other)&&count(q.abstained)&&q.classified+q.explicit_other+q.abstained===f.inputs,'intent resolution does not conserve inputs')
+        require((q.explicit_other===0||q.explicit_other>=k)&&(q.abstained===0||q.abstained>=k),'intent resolution sub-count below privacy threshold')
+      }
     }
     const a=f.intervention
     if(require(exactKeys(a,['total','observable','paths'])&&count(a.total)&&count(a.observable)&&a.observable<=a.total&&a.total<=f.inputs&&Array.isArray(a.paths)&&a.paths.length<=10000,'invalid intervention denominator or paths')){
@@ -227,6 +233,8 @@ const ATIFVisuals = (() => {
       if(fDisclosed>fm.inputs)return false
       const fRes=fm.inputs-fDisclosed
       if(fDisclosed>0&&fRes!==0&&fRes<minC)return false
+      const activeCols=ADDITIVE_FOLLOW_KEYS.filter(q=>s.followthrough[q]>0).length
+      const activeRows=SEMANTIC_INTERVENTIONS.filter(k=>s.intents[k]>0).length
       for(const k of SEMANTIC_INTERVENTIONS){
         const row=s.by_intent[k]
         if(!exactKeys(row,FOLLOW_KEYS)||!FOLLOW_KEYS.every(q=>validCell(row[q])))return false
@@ -245,7 +253,7 @@ const ATIFVisuals = (() => {
         if(nullAdd===0){if(rowRes!==0)return false}
         else {
           if(!(rowRes===0||rowRes>=minC||(disclosed===0&&s.intents[k]<minC)))return false
-          if(disclosed>0&&rowRes>0&&nullAdd<2)return false
+          if(rowRes>0&&activeCols>=2&&nullAdd<2)return false
         }
       }
       for(const q of FOLLOW_KEYS){
@@ -257,7 +265,7 @@ const ATIFVisuals = (() => {
         if(nullCol===0){if(colRes!==0)return false}
         else {
           if(!(colRes===0||colRes>=minC||(disclosed===0&&s.followthrough[q]<minC)))return false
-          if(disclosed>0&&colRes>0&&nullCol<2)return false
+          if(colRes>0&&activeRows>=2&&nullCol<2)return false
         }
       }
       const totalOt=s.followthrough.tool_activity-s.followthrough.verification_activity
@@ -268,7 +276,7 @@ const ATIFVisuals = (() => {
       if(nullOt===0){if(otRes!==0)return false}
       else {
         if(!(otRes===0||otRes>=minC||(disclosedOt===0&&totalOt<minC)))return false
-        if(disclosedOt>0&&otRes>0&&nullOt<2)return false
+        if(otRes>0&&activeRows>=2&&nullOt<2)return false
       }
       if(!Array.isArray(s.sources)||s.sources.length>100)return false
       const harnesses=new Set()
@@ -340,13 +348,19 @@ const ATIFVisuals = (() => {
     if(!['classifier','generated_at','inputs','sessions'].every(k=>semantic[k]===f[k])||!COVERAGE_KEYS.every(k=>f.coverage[k]===semantic.coverage[k]))return false
     const intentKeys=INTERVENTION_IDS.filter(k=>k!=='suppressed')
     const obsKeys=['tool_activity','response_only','no_response']
-    if(sum(intentKeys.map(k=>semantic.intents[k]))!==f.intervention.total||sum(obsKeys.map(k=>semantic.followthrough[k]))!==f.intervention.observable||semantic.intents.other!==f.intent_resolution.explicit_other+f.intent_resolution.abstained)return false
+    const flowOther=f.intent_resolution.explicit_other===null?f.inputs-f.intent_resolution.classified:f.intent_resolution.explicit_other+f.intent_resolution.abstained
+    if(sum(intentKeys.map(k=>semantic.intents[k]))!==f.intervention.total||sum(obsKeys.map(k=>semantic.followthrough[k]))!==f.intervention.observable||semantic.intents.other!==flowOther)return false
     if(semantic.schema==='atif-analytics/semantic-v3'){
+      const kCount=Math.max(f.privacy.min_count,semantic.privacy.min_count)
+      const kSess=Math.max(f.privacy.min_count,semantic.privacy.min_sessions)
       const flowStrata=new Map()
+      let knownObs=0,knownUnobs=0
       for(const p of f.intervention.paths){
         if(p.capture!=='suppressed'){
           const key=p.intent+'/'+p.capture+'/'+p.action
           flowStrata.set(key,(flowStrata.get(key)||0)+p.count)
+          if(p.capture==='full')knownObs+=p.count
+          else knownUnobs+=p.count
         }
       }
       for(const [key,cnt] of flowStrata){
@@ -362,6 +376,64 @@ const ATIFVisuals = (() => {
           expected=row[col]
         }
         if(cnt!==expected)return false
+      }
+      let obsLeaked=0,unobsLeaked=0
+      for(const intent of SEMANTIC_INTERVENTIONS){
+        const row=semantic.by_intent[intent]
+        if(row.tool_activity!==null&&row.verification_activity!==null){
+          const ver=row.verification_activity,ot=row.tool_activity-ver
+          if(ver>0&&!(flowStrata.get(intent+'/full/verification_like')>0))obsLeaked+=ver
+          if(ot>0&&!(flowStrata.get(intent+'/full/tool_activity')>0))obsLeaked+=ot
+        } else if(row.tool_activity!==null&&row.tool_activity>0){
+          obsLeaked+=row.tool_activity
+        }
+        for(const [col,cap,act] of [['response_only','full','response_only'],['no_response','full','no_response'],['history_only','history_only','not_observable'],['message_only','message_only','not_observable']]){
+          const val=row[col]
+          if(val!==null&&val>0&&!(flowStrata.get(intent+'/'+cap+'/'+act)>0)){
+            if(cap==='full')obsLeaked+=val
+            else unobsLeaked+=val
+          }
+        }
+      }
+      const obsPool=f.intervention.observable-knownObs
+      const unobsPool=(f.intervention.total-f.intervention.observable)-knownUnobs
+      const obsRem=obsPool-obsLeaked
+      const unobsRem=unobsPool-unobsLeaked
+      if(obsRem<0||unobsRem<0)return false
+      if((knownObs>0||obsLeaked>0)&&obsRem>0&&obsRem<kCount)return false
+      if((knownUnobs>0||unobsLeaked>0)&&unobsRem>0&&unobsRem<kCount)return false
+      // Per-capture-kind flow.trajectories vs semantic.sources session residuals
+      const harnessCap=h=>h==='Claude History'?'history_only':h==='Antigravity'?'message_only':'full'
+      const keptByCap={full:0,history_only:0,message_only:0}
+      let otherSess=0
+      for(const r of semantic.sources){
+        if(r.harness==='Other')otherSess+=r.sessions
+        else keptByCap[harnessCap(r.harness)]+=r.sessions
+      }
+      const flowByCap={full:0,history_only:0,message_only:0}
+      let flowSup=0
+      for(const p of f.trajectories.paths){
+        if(p.capture==='suppressed')flowSup+=p.count
+        else flowByCap[p.capture]+=p.count
+      }
+      let leakedFromOther=0,leakedIntoFlowSup=0
+      for(const cap of ['full','history_only','message_only']){
+        const fc=flowByCap[cap],kc=keptByCap[cap]
+        if(fc>0){
+          const diff=fc-kc
+          if(Math.abs(diff)>0&&Math.abs(diff)<kSess)return false
+          if(diff>0)leakedFromOther+=diff
+        } else if(kc>0){
+          leakedIntoFlowSup+=kc
+        }
+      }
+      if(leakedFromOther>0){
+        const otherRem=otherSess-leakedFromOther
+        if(otherRem<0||(otherRem>0&&otherRem<kSess))return false
+      }
+      if(leakedIntoFlowSup>0){
+        const supRem=flowSup-leakedIntoFlowSup
+        if(supRem<0||(supRem>0&&supRem<kSess))return false
       }
     }
     const payload=Object.fromEntries(Object.entries(semantic).filter(([k])=>k!=='generated_at'))
@@ -394,9 +466,10 @@ const ATIFVisuals = (() => {
     return {kind:'trajectory',total:f.trajectories.total,stages,paths:sortPaths(paths,stages)}
   }
   function layoutSankey(model) {
-    if(!model||!count(model.total)||!Array.isArray(model.stages)||model.stages.length<2||!Array.isArray(model.paths))throw new TypeError('invalid Sankey model')
+    if(!dict(model)||!count(model.total)||!Array.isArray(model.stages)||model.stages.length<2||model.stages.length>10||!Array.isArray(model.paths))throw new TypeError('invalid Sankey model')
+    if(model.stages.some(s=>!dict(s)||typeof s.label!=='string'||(s.registry!==undefined&&!dict(s.registry))))throw new TypeError('invalid Sankey stages')
     const n=model.stages.length
-    if(n>10||model.paths.length>10000||model.paths.some(p=>!positive(p.count)||!Array.isArray(p.states)||p.states.length!==n||p.states.some(s=>!idSafe(s)))||sum(model.paths.map(p=>p.count))!==model.total)throw new TypeError('invalid Sankey paths')
+    if(model.paths.length>10000||model.paths.some(p=>!dict(p)||!positive(p.count)||!Array.isArray(p.states)||p.states.length!==n||p.states.some(s=>!idSafe(s)))||sum(model.paths.map(p=>p.count))!==model.total)throw new TypeError('invalid Sankey paths')
     const width=Math.max(880,n*224),margin=10,nodeWidth=156,top=35,bottom=10,gap=12
     const totals=model.stages.map((s,i)=>{
       const counts=new Map()
@@ -486,7 +559,9 @@ const ATIFVisuals = (() => {
     if(![2,3,4,5,6].includes(level))throw new TypeError('invalid heading level')
     if(!validateFlow(f).ok)return '<section class="av-panel av-unavailable"><h'+level+'>Conversation flow</h'+level+'><p>Aggregate flow is currently unavailable. No inferred paths are shown.</p></section>'
     const I=interventionModel(f),T=trajectoryModel(f)
-    const resolution=f.intent_resolution?'<p class="av-note">Intent resolution: '+number(f.intent_resolution.classified)+' classified, '+number(f.intent_resolution.explicit_other)+' explicitly other, '+number(f.intent_resolution.abstained)+' abstained or uncertain, of '+number(f.inputs)+' recorded inputs.</p>':''
+    const resolution=!f.intent_resolution?'':(f.intent_resolution.explicit_other===null||f.intent_resolution.abstained===null
+      ?'<p class="av-note">Intent resolution: '+number(f.intent_resolution.classified)+' classified, '+number(f.inputs-f.intent_resolution.classified)+' other or abstained (split withheld for privacy), of '+number(f.inputs)+' recorded inputs.</p>'
+      :'<p class="av-note">Intent resolution: '+number(f.intent_resolution.classified)+' classified, '+number(f.intent_resolution.explicit_other)+' explicitly other, '+number(f.intent_resolution.abstained)+' abstained or uncertain, of '+number(f.inputs)+' recorded inputs.</p>')
     const intro='<p class="av-note"><strong>'+number(I.observable)+' of '+number(I.total)+' intervention windows ('+pct(I.observable,I.total)+')</strong> have tool visibility. History- and message-only records cannot establish tool activity. A verification-like call is evidence of an invocation, not success; these paths describe observed behavior, not causal contribution.</p>'+resolution
     const traj='One path per recorded session across its first '+number(f.trajectories.max_inputs)+' human inputs, plus a terminal state. End of capture and suppressed states carry forward solely to preserve counts across columns. Continued prefixes are not complete trajectories or outcomes.'
     return '<div class="av-atlas">'+flowPanel(I,'Intervention → recorded action → next input',intro,p+'-interventions',level,options)+flowPanel(T,'How conversations unfold','<p class="av-note">'+traj+'</p>',p+'-trajectories',level,options)+'</div>'

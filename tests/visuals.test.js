@@ -639,3 +639,190 @@ test('validateProjects unattributed floor and verifyProjectDigest cross-snapshot
  const ci=fs.readFileSync(require.resolve('../.github/workflows/ci.yml'),'utf8')
  assert.match(ci,/\nconcurrency:\n/)
 })
+
+test('round2: single-null zero-cell rejection, cross-artifact pool/source checks, intent_resolution null, and layoutSankey shape',async()=>{
+ const crypto=require('node:crypto')
+ const pyHash=x=>crypto.createHash('sha256').update(V.stableJSON(x).replace(/[\x7f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))).digest('hex')
+ const sem={
+  schema:'atif-analytics/semantic-v3',
+  classifier:'bge-small-en-v1.5-qwen4b-context-v7',
+  generated_at:'2026-12-27T00:00:00Z',
+  privacy:{min_count:5,min_sessions:5,cross_artifact:'joint-v1'},
+  inputs:120,
+  sessions:30,
+  topics:{inference:60,agents:60,world:0,cloud:0,writing:0,product:0,career:0,personal:0,mixed:0,coordination:0,unknown:0},
+  resolution:{direct:120,context:0,adjudicated:0,mixed:0,unresolved:0},
+  intents:{hypothesis:10,experimental_design:0,correction:40,architecture:0,implementation:40,question:10,approval:10,other:10},
+  followthrough:{tool_activity:40,response_only:40,no_response:10,history_only:0,message_only:0,verification_activity:20},
+  formal:{inputs:0,sessions:0,history_only:0,model_check_activity:0},
+  by_intent:{
+   hypothesis:{tool_activity:0,response_only:null,no_response:null,history_only:0,message_only:0,verification_activity:0},
+   experimental_design:{tool_activity:0,response_only:0,no_response:0,history_only:0,message_only:0,verification_activity:0},
+   correction:{tool_activity:20,response_only:20,no_response:0,history_only:0,message_only:0,verification_activity:10},
+   architecture:{tool_activity:0,response_only:0,no_response:0,history_only:0,message_only:0,verification_activity:0},
+   implementation:{tool_activity:20,response_only:null,no_response:null,history_only:0,message_only:0,verification_activity:10},
+  },
+  sources:[
+   {harness:'Claude History',inputs:40,sessions:10},
+   {harness:'Other',inputs:80,sessions:20},
+  ],
+  coverage:{discovered:30,processed:30,failed:0,skipped:0,pending:0},
+ }
+ // 1. Single-null zero-cell subtraction leak (disclosed === 0, activeCols >= 2, nullAdd === 1) must be rejected.
+ const singleNullRow=structuredClone(sem)
+ singleNullRow.intents.hypothesis=2
+ singleNullRow.intents.question=18
+ singleNullRow.followthrough.no_response=2
+ singleNullRow.by_intent.hypothesis={tool_activity:0,response_only:0,no_response:null,history_only:0,message_only:0,verification_activity:0}
+ singleNullRow.by_intent.implementation={tool_activity:20,response_only:20,no_response:0,history_only:0,message_only:0,verification_activity:10}
+ assert.equal(V.validateSemantic(singleNullRow),false)
+
+ // Single-null in virtual other_tool column with disclosedOt === 0 and activeRows >= 2 must be rejected.
+ const singleNullOt=structuredClone(sem)
+ singleNullOt.followthrough.verification_activity=38
+ singleNullOt.by_intent.hypothesis={tool_activity:0,response_only:0,no_response:10,history_only:0,message_only:0,verification_activity:0}
+ singleNullOt.by_intent.correction={tool_activity:20,response_only:20,no_response:0,history_only:0,message_only:0,verification_activity:null}
+ singleNullOt.by_intent.implementation={tool_activity:20,response_only:20,no_response:0,history_only:0,message_only:0,verification_activity:20}
+ assert.equal(V.validateSemantic(singleNullOt),false)
+
+ // Valid semantic-v3 passes.
+ assert.equal(V.validateSemantic(sem),true)
+
+ const makeFlow=(overrides={})=>{
+  const fl={
+   schema:'atif-analytics/flow-v1',
+   classifier:sem.classifier,
+   generated_at:sem.generated_at,
+   inputs:sem.inputs,
+   sessions:sem.sessions,
+   coverage:sem.coverage,
+   privacy:{min_count:5},
+   intent_resolution:{classified:110,explicit_other:null,abstained:null},
+   semantic_digest:pyHash(Object.fromEntries(Object.entries(sem).filter(([k])=>k!=='generated_at'))),
+   intervention:{
+    total:90,
+    observable:90,
+    paths:[
+     {intent:'correction',capture:'full',action:'verification_like',next_move:'suppressed',count:10},
+     {intent:'correction',capture:'full',action:'tool_activity',next_move:'suppressed',count:10},
+     {intent:'correction',capture:'full',action:'response_only',next_move:'suppressed',count:20},
+     {intent:'implementation',capture:'full',action:'verification_like',next_move:'suppressed',count:10},
+     {intent:'implementation',capture:'full',action:'tool_activity',next_move:'suppressed',count:10},
+     {intent:'suppressed',capture:'suppressed',action:'suppressed',next_move:'suppressed',count:30},
+    ],
+   },
+   trajectories:{
+    total:30,
+    max_inputs:4,
+    paths:[
+     {capture:'history_only',moves:['suppressed'],count:10},
+     {capture:'suppressed',moves:['suppressed'],count:20},
+    ],
+   },
+   ...overrides,
+  }
+  fl.snapshot_digest=pyHash(Object.fromEntries(Object.entries(fl).filter(([k])=>!['generated_at','snapshot_digest'].includes(k))))
+  return fl
+ }
+
+ // 2. Suppressed intent_resolution (null, null) validates, verifies digest, and renders cleanly.
+ const validFl=makeFlow()
+ assert.equal(V.validateFlow(validFl).ok,true)
+ assert.equal(await V.verifySemanticDigest(validFl,sem),true)
+ const html=V.renderFlow(validFl)
+ assert.match(html,/split withheld for privacy/)
+ assert.doesNotMatch(html,/null|NaN/)
+
+ // Single-null or sub-k non-null intent_resolution rejected by validateFlow.
+ for(const badIr of [
+  {classified:110,explicit_other:null,abstained:8},
+  {classified:110,explicit_other:2,abstained:8},
+  {classified:120,explicit_other:null,abstained:null},
+ ]){
+  assert.equal(V.validateFlow(makeFlow({intent_resolution:badIr})).ok,false)
+ }
+
+ // 3. Cross-artifact obsRem < k leak:
+ //    sem has followthrough.no_response=2 (whole column < 5, 2 nulls in hyp & impl) and
+ //    discloses correction.response_only=20. Flow pools correction.response_only(20) + no_response(2) + message_only(8) = 30
+ //    so obsPool=22 (>=5) and unobsPool=8 (>=5), passing validateFlow individually,
+ //    yet obsRem = obsPool(22) - obsLeaked(20) = 2 < 5 -> verifySemanticDigest MUST REJECT!
+ const obsRemSem=structuredClone(sem)
+ obsRemSem.intents={hypothesis:5,experimental_design:0,correction:40,architecture:0,implementation:45,question:10,approval:10,other:10}
+ obsRemSem.followthrough={tool_activity:40,response_only:40,no_response:2,history_only:0,message_only:8,verification_activity:20}
+ obsRemSem.by_intent={
+  hypothesis:{tool_activity:0,response_only:0,no_response:null,history_only:0,message_only:null,verification_activity:0},
+  experimental_design:{tool_activity:0,response_only:0,no_response:0,history_only:0,message_only:0,verification_activity:0},
+  correction:{tool_activity:20,response_only:20,no_response:0,history_only:0,message_only:0,verification_activity:10},
+  architecture:{tool_activity:0,response_only:0,no_response:0,history_only:0,message_only:0,verification_activity:0},
+  implementation:{tool_activity:20,response_only:20,no_response:null,history_only:0,message_only:null,verification_activity:10},
+ }
+ assert.equal(V.validateSemantic(obsRemSem),true)
+ const obsRemFl={
+  schema:'atif-analytics/flow-v1',
+  classifier:obsRemSem.classifier,
+  generated_at:obsRemSem.generated_at,
+  inputs:obsRemSem.inputs,
+  sessions:obsRemSem.sessions,
+  coverage:obsRemSem.coverage,
+  privacy:{min_count:5},
+  intent_resolution:{classified:110,explicit_other:5,abstained:5},
+  semantic_digest:pyHash(Object.fromEntries(Object.entries(obsRemSem).filter(([k])=>k!=='generated_at'))),
+  intervention:{
+   total:90,
+   observable:82,
+   paths:[
+    {intent:'correction',capture:'full',action:'verification_like',next_move:'suppressed',count:10},
+    {intent:'correction',capture:'full',action:'tool_activity',next_move:'suppressed',count:10},
+    {intent:'implementation',capture:'full',action:'verification_like',next_move:'suppressed',count:10},
+    {intent:'implementation',capture:'full',action:'tool_activity',next_move:'suppressed',count:10},
+    {intent:'implementation',capture:'full',action:'response_only',next_move:'suppressed',count:20},
+    {intent:'suppressed',capture:'suppressed',action:'suppressed',next_move:'suppressed',count:30},
+   ],
+  },
+  trajectories:{total:30,max_inputs:4,paths:[{capture:'history_only',moves:['suppressed'],count:10},{capture:'suppressed',moves:['suppressed'],count:20}]},
+ }
+ obsRemFl.snapshot_digest=pyHash(Object.fromEntries(Object.entries(obsRemFl).filter(([k])=>!['generated_at','snapshot_digest'].includes(k))))
+ assert.equal(V.validateFlow(obsRemFl).ok,true)
+ assert.equal(await V.verifySemanticDigest(obsRemFl,obsRemSem),false)
+
+ // 4. Per-capture-kind flow.trajectories vs semantic.sources residual leak rejected by verifySemanticDigest!
+ //    sem.sources has Claude History (10) + Other (20); if flow releases message_only (19) and history_only (10)? No, total=30:
+ //    Give sem.sources: Claude (10), Claude History (10), Other (10) -> kept full=10, history=10, other=10.
+ //    Flow trajectories releases full=11 (diff=1 < 5!), history_only=10, message_only=9 -> MUST BE REJECTED!
+ const srcLeakSem=structuredClone(sem)
+ srcLeakSem.sources=[
+  {harness:'Claude',inputs:40,sessions:10},
+  {harness:'Claude History',inputs:40,sessions:10},
+  {harness:'Other',inputs:40,sessions:10},
+ ]
+ assert.equal(V.validateSemantic(srcLeakSem),true)
+ const srcLeakFl=makeFlow({
+  semantic_digest:pyHash(Object.fromEntries(Object.entries(srcLeakSem).filter(([k])=>k!=='generated_at'))),
+  trajectories:{
+   total:30,
+   max_inputs:4,
+   paths:[
+    {capture:'full',moves:['suppressed'],count:11},
+    {capture:'history_only',moves:['suppressed'],count:10},
+    {capture:'message_only',moves:['suppressed'],count:9},
+   ],
+  },
+ })
+ assert.equal(V.validateFlow(srcLeakFl).ok,true)
+ assert.equal(await V.verifySemanticDigest(srcLeakFl,srcLeakSem),false)
+
+ // 5. layoutSankey rejects malformed stage/path element shapes with clean TypeError.
+ for(const badModel of [
+  null,
+  [],
+  {total:2,stages:[null,{label:'B'}],paths:[{states:['a','b'],count:2}]},
+  {total:2,stages:[{id:'a'},{label:'B'}],paths:[{states:['a','b'],count:2}]},
+  {total:2,stages:[{label:123},{label:'B'}],paths:[{states:['a','b'],count:2}]},
+  {total:2,stages:[{label:'A',registry:[]},{label:'B'}],paths:[{states:['a','b'],count:2}]},
+  {total:2,stages:[{label:'A'},{label:'B'}],paths:[null]},
+  {total:2,stages:[{label:'A'},{label:'B'}],paths:['bad']},
+ ]){
+  assert.throws(()=>V.layoutSankey(badModel),TypeError)
+ }
+})
